@@ -18,9 +18,6 @@ export default function OneSignalInit() {
         await OneSignal.init({
           appId,
           allowLocalhostAsSecureOrigin: true,
-          notifyButton: {
-            enable: true,
-          },
         });
 
         const supabase = createClient();
