@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -25,11 +25,23 @@ import {
   Store,
   HelpCircle,
   ChevronRight,
+  Percent,
 } from "lucide-react";
 import { FAISALABAD_AREAS } from "@/data/areas";
 import { useCart } from "@/context/CartContext";
 import { createClient } from "@/lib/supabase/client";
 import type { Restaurant } from "@/types";
+
+interface DiscountProduct {
+  id: string;
+  name: string;
+  price: number;
+  original_price?: number | null;
+  discount_percent?: number | null;
+  image_url?: string | null;
+  category?: string | null;
+  restaurant_id: string;
+}
 
 const CUISINE_CARDS = [
   {
@@ -77,6 +89,8 @@ export default function RestaurantExplorer({
 }) {
   const router = useRouter();
   const { totalItems } = useCart();
+  const dealsSectionRef = useRef<HTMLElement | null>(null);
+
   const [userEmail, setUserEmail] = useState<string | null>(null);
   const [userName, setUserName] = useState<string>("");
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -92,6 +106,10 @@ export default function RestaurantExplorer({
   const [sortBy, setSortBy] = useState<"recommended" | "fastest" | "rating">(
     "recommended"
   );
+
+  // Discounted menu products state
+  const [dealProducts, setDealProducts] = useState<DiscountProduct[]>([]);
+  const [loadingDealProducts, setLoadingDealProducts] = useState(false);
 
   useEffect(() => {
     const savedFavs = localStorage.getItem("sp_food_favorites");
@@ -152,6 +170,61 @@ export default function RestaurantExplorer({
     return () => subscription.unsubscribe();
   }, []);
 
+  // Fetch products belonging to discounted stores (or discounted menu_items) when onlyDeals is clicked
+  useEffect(() => {
+    if (!onlyDeals) return;
+
+    const discountedRestaurantIds = restaurants
+      .filter((r) => r.discount_percent > 0)
+      .map((r) => r.id);
+
+    if (discountedRestaurantIds.length === 0) {
+      setDealProducts([]);
+      return;
+    }
+
+    let isMounted = true;
+    const fetchDealProducts = async () => {
+      setLoadingDealProducts(true);
+      try {
+        const supabase = createClient();
+        const { data, error } = await supabase
+          .from("menu_items")
+          .select("*")
+          .in("restaurant_id", discountedRestaurantIds)
+          .limit(12);
+
+        if (!error && data && isMounted) {
+          setDealProducts(data as DiscountProduct[]);
+        }
+      } catch {
+        // Silently ignore if menu_items schema differs
+      } finally {
+        if (isMounted) setLoadingDealProducts(false);
+      }
+    };
+
+    fetchDealProducts();
+    return () => {
+      isMounted = false;
+    };
+  }, [onlyDeals, restaurants]);
+
+  const handleDealsBannerClick = () => {
+    setOnlyDeals((prev) => {
+      const next = !prev;
+      if (next) {
+        setTimeout(() => {
+          dealsSectionRef.current?.scrollIntoView({
+            behavior: "smooth",
+            block: "start",
+          });
+        }, 60);
+      }
+      return next;
+    });
+  };
+
   const toggleFavorite = (e: React.MouseEvent, id: string) => {
     e.preventDefault();
     e.stopPropagation();
@@ -178,6 +251,12 @@ export default function RestaurantExplorer({
     if (!q) return FAISALABAD_AREAS;
     return FAISALABAD_AREAS.filter((a) => a.toLowerCase().includes(q));
   }, [location]);
+
+  const restaurantMap = useMemo(() => {
+    const map = new Map<string, Restaurant>();
+    restaurants.forEach((r) => map.set(r.id, r));
+    return map;
+  }, [restaurants]);
 
   const filteredRestaurants = useMemo(() => {
     return restaurants
@@ -228,6 +307,12 @@ export default function RestaurantExplorer({
     priceTier,
     sortBy,
   ]);
+
+  const filteredDealProducts = useMemo(() => {
+    if (!onlyDeals) return [];
+    const allowedIds = new Set(filteredRestaurants.map((r) => r.id));
+    return dealProducts.filter((item) => allowedIds.has(item.restaurant_id));
+  }, [onlyDeals, dealProducts, filteredRestaurants]);
 
   const hasActiveFilters =
     onlyDeals ||
@@ -331,8 +416,20 @@ export default function RestaurantExplorer({
                   <ChevronRight className="w-4 h-4 text-slate-300" />
                 </Link>
 
+                <Link
+                  href="/careers"
+                  onClick={() => setDrawerOpen(false)}
+                  className="flex items-center justify-between px-3 py-3 rounded-xl hover:bg-white/10 text-white"
+                >
+                  <span className="flex items-center gap-3">
+                    <Bike className="w-4 h-4 text-[#FFD43B]" />
+                    Become a Rider (Careers)
+                  </span>
+                  <ChevronRight className="w-4 h-4 text-slate-300" />
+                </Link>
+
                 <a
-                  href="https://wa.me/923001234567?text=Salam%20SP%20Food%20Support"
+                  href="https://wa.me/923328600449?text=Salam%20SP%20Food%20Support"
                   target="_blank"
                   rel="noopener noreferrer"
                   className="flex items-center justify-between px-3 py-3 rounded-xl hover:bg-white/10 text-white"
@@ -386,7 +483,7 @@ export default function RestaurantExplorer({
             </span>
           </button>
 
-          {/* Center Brand Logo (Larger Emblem + Yellow Title) */}
+          {/* Center Brand Logo */}
           <Link href="/" className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <img
               src="/logo.png?v=3"
@@ -544,15 +641,19 @@ export default function RestaurantExplorer({
               </div>
             </Link>
 
-            {/* Deal Card 2: Filter Active Discounts */}
+            {/* Deal Card 2: Clickable Filter for Discounted Stores & Products */}
             <button
               type="button"
-              onClick={() => setOnlyDeals((prev) => !prev)}
-              className="text-left bg-[#242934] border border-[#FFD43B]/60 hover:border-[#FFD43B] rounded-2xl p-4 sm:p-5 flex items-center justify-between gap-3 shadow-lg transition-colors"
+              onClick={handleDealsBannerClick}
+              className={`cursor-pointer text-left rounded-2xl p-4 sm:p-5 flex items-center justify-between gap-3 shadow-lg transition-all border ${
+                onlyDeals
+                  ? "bg-[#2E3442] border-[#FFD43B] ring-2 ring-[#FFD43B]/50"
+                  : "bg-[#242934] border-[#FFD43B]/60 hover:border-[#FFD43B]"
+              }`}
             >
               <div className="space-y-1.5">
                 <span className="inline-block bg-[#FFD43B] text-[#1C2029] text-[10px] font-bold uppercase tracking-widest px-2.5 py-0.5 rounded-full">
-                  {onlyDeals ? "Showing Deals ✓" : "Tap to Filter"}
+                  {onlyDeals ? "Showing Deals ✓ (Tap to Clear)" : "Tap to Filter"}
                 </span>
                 <h3 className="text-lg sm:text-xl font-bold tracking-wide text-white leading-snug">
                   Flat Discounts &amp; Combos
@@ -698,118 +799,234 @@ export default function RestaurantExplorer({
           )}
         </section>
 
-        {/* Restaurant Feed */}
-        <section className="space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-lg sm:text-xl font-semibold tracking-wide text-white">
-              {location
-                ? `Restaurants in ${location}`
-                : "All Faisalabad Restaurants"}
-            </h2>
-            <span className="text-xs font-semibold tracking-wider text-[#FFD43B]">
-              {filteredRestaurants.length} kitchens
-            </span>
-          </div>
+        {/* Filtered Deals & Products Section (Shown when 2nd Deal Banner is clicked) */}
+        <section ref={dealsSectionRef} className="space-y-6 scroll-mt-36">
+          {onlyDeals && (
+            <div className="bg-[#242934] border border-[#FFD43B]/40 rounded-2xl p-4 sm:p-5 space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="w-8 h-8 rounded-xl bg-[#FF6B2B]/20 flex items-center justify-center">
+                    <Percent className="w-4 h-4 text-[#FFD43B]" />
+                  </span>
+                  <div>
+                    <h2 className="text-base sm:text-lg font-bold tracking-wide text-white">
+                      Flat Discounted Products &amp; Combos
+                    </h2>
+                    <p className="text-xs text-slate-300">
+                      Tap any deal item to order from that store
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setOnlyDeals(false)}
+                  className="text-xs font-semibold text-[#FFD43B] hover:underline shrink-0"
+                >
+                  Close Deals
+                </button>
+              </div>
 
-          {filteredRestaurants.length === 0 ? (
-            <div className="bg-[#242934] border border-white/20 rounded-2xl p-10 text-center space-y-3">
-              <p className="text-white font-medium tracking-wide text-base">
-                No kitchens match your current filter.
-              </p>
-              <button
-                onClick={clearFilters}
-                className="bg-[#FF6B2B] text-white text-xs font-semibold tracking-wider px-5 py-2.5 rounded-full"
-              >
-                Show All Restaurants
-              </button>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-              {filteredRestaurants.map((restaurant) => {
-                const isFav = favorites.includes(restaurant.id);
-                return (
-                  <Link
-                    key={restaurant.id}
-                    href={`/restaurants/${restaurant.slug}`}
-                    className="group bg-[#242934] border border-white/15 hover:border-[#FFD43B] rounded-2xl overflow-hidden shadow-lg transition-all duration-200 flex flex-col"
-                  >
-                    {/* Large Food Photo Card */}
-                    <div className="relative h-48 w-full bg-[#2E3442] overflow-hidden">
-                      {restaurant.image_url && (
-                        <img
-                          src={restaurant.image_url}
-                          alt={restaurant.name}
-                          loading="lazy"
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                        />
-                      )}
+              {loadingDealProducts ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {[1, 2, 3].map((n) => (
+                    <div
+                      key={n}
+                      className="h-24 rounded-xl bg-[#2E3442] animate-pulse"
+                    />
+                  ))}
+                </div>
+              ) : filteredDealProducts.length > 0 ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                  {filteredDealProducts.map((product) => {
+                    const store = restaurantMap.get(product.restaurant_id);
+                    if (!store) return null;
+                    const discountPct =
+                      product.discount_percent || store.discount_percent || 0;
+                    const discountedPrice =
+                      discountPct > 0
+                        ? Math.round(
+                            product.price - (product.price * discountPct) / 100
+                          )
+                        : product.price;
 
-                      {/* Top Right Favorite Heart Button */}
-                      <button
-                        type="button"
-                        onClick={(e) => toggleFavorite(e, restaurant.id)}
-                        className="absolute top-3 right-3 w-9 h-9 rounded-full bg-white/95 text-[#1C2029] flex items-center justify-center shadow-md hover:scale-105 transition-transform"
-                        title="Save favorite"
+                    return (
+                      <Link
+                        key={product.id}
+                        href={`/restaurants/${store.slug}`}
+                        className="group flex items-center gap-3 bg-[#2E3442] hover:bg-[#353C4C] border border-white/15 hover:border-[#FFD43B] rounded-xl p-3 transition-all"
                       >
-                        <Heart
-                          className={`w-4 h-4 ${
-                            isFav
-                              ? "fill-[#FF6B2B] text-[#FF6B2B]"
-                              : "text-[#1C2029]"
-                          }`}
-                        />
-                      </button>
+                        <div className="w-16 h-16 rounded-lg bg-[#1C2029] overflow-hidden shrink-0">
+                          {product.image_url || store.image_url ? (
+                            <img
+                              src={product.image_url || store.image_url || ""}
+                              alt={product.name}
+                              loading="lazy"
+                              className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                            />
+                          ) : (
+                            <div className="w-full h-full flex items-center justify-center text-[#FFD43B]">
+                              <Tag className="w-5 h-5" />
+                            </div>
+                          )}
+                        </div>
 
-                      {/* Top Left Discount Pill */}
-                      {restaurant.discount_percent > 0 && (
-                        <span className="absolute top-3 left-3 bg-[#FF6B2B] text-white text-xs font-semibold tracking-wider px-3 py-1 rounded-full shadow-md">
-                          {restaurant.discount_percent}% OFF
-                        </span>
-                      )}
-                    </div>
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex items-center justify-between gap-1.5">
+                            <h3 className="text-sm font-bold text-white truncate group-hover:text-[#FFD43B]">
+                              {product.name}
+                            </h3>
+                            {discountPct > 0 && (
+                              <span className="bg-[#FF6B2B] text-white text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0">
+                                {discountPct}% OFF
+                              </span>
+                            )}
+                          </div>
 
-                    {/* Card Metadata with High-Contrast Typography & Letter Spacing */}
-                    <div className="p-4 flex flex-col flex-1 space-y-2.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <h3 className="font-bold text-base sm:text-lg tracking-wide text-white truncate group-hover:text-[#FFD43B] transition-colors">
-                          {restaurant.name}
-                        </h3>
-                        <span className="flex items-center gap-1 text-xs font-bold tracking-wide text-[#FFD43B] shrink-0">
-                          <Star className="w-4 h-4 fill-[#FFD43B] text-[#FFD43B]" />
-                          {restaurant.rating}
-                        </span>
-                      </div>
+                          <p className="text-[11px] font-medium text-[#FF8A50] truncate">
+                            {store.name} • {store.area}
+                          </p>
 
-                      <p className="text-xs font-medium tracking-wide text-slate-100 leading-relaxed">
-                        From {restaurant.delivery_time} •{" "}
-                        <span className="text-[#FFD43B] font-semibold">
-                          {"Rs.".repeat(restaurant.price_tier || 1)}
-                        </span>{" "}
-                        • {restaurant.cuisine}
-                      </p>
+                          <div className="flex items-center gap-2 text-xs">
+                            <span className="font-bold text-[#FFD43B]">
+                              Rs. {discountedPrice}
+                            </span>
+                            {discountPct > 0 && (
+                              <span className="text-slate-400 line-through text-[11px]">
+                                Rs. {product.price}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </Link>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className="text-xs text-slate-200">
+                  Browse the discounted kitchens below to view their flat off
+                  combos and menu items.
+                </p>
+              )}
+            </div>
+          )}
 
-                      <div className="flex items-center gap-1.5 text-xs font-semibold tracking-wide text-[#FF8A50]">
-                        <Bike className="w-3.5 h-3.5 shrink-0" />
-                        <span>Free delivery on 1st order</span>
-                      </div>
+          {/* Restaurant Feed */}
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg sm:text-xl font-semibold tracking-wide text-white">
+                {onlyDeals
+                  ? location
+                    ? `Discounted Kitchens in ${location}`
+                    : "Discounted Kitchens & Stores"
+                  : location
+                  ? `Restaurants in ${location}`
+                  : "All Faisalabad Restaurants"}
+              </h2>
+              <span className="text-xs font-semibold tracking-wider text-[#FFD43B]">
+                {filteredRestaurants.length} kitchens
+              </span>
+            </div>
 
-                      <div className="flex items-center justify-between text-xs text-slate-100 pt-2.5 border-t border-white/15 mt-auto">
-                        <span className="flex items-center gap-1.5 font-medium tracking-wide">
-                          <MapPin className="w-3.5 h-3.5 text-[#FF8A50]" />
-                          {restaurant.area}, Faisalabad
-                        </span>
+            {filteredRestaurants.length === 0 ? (
+              <div className="bg-[#242934] border border-white/20 rounded-2xl p-10 text-center space-y-3">
+                <p className="text-white font-medium tracking-wide text-base">
+                  No kitchens match your current filter.
+                </p>
+                <button
+                  onClick={clearFilters}
+                  className="bg-[#FF6B2B] text-white text-xs font-semibold tracking-wider px-5 py-2.5 rounded-full"
+                >
+                  Show All Restaurants
+                </button>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+                {filteredRestaurants.map((restaurant) => {
+                  const isFav = favorites.includes(restaurant.id);
+                  return (
+                    <Link
+                      key={restaurant.id}
+                      href={`/restaurants/${restaurant.slug}`}
+                      className="group bg-[#242934] border border-white/15 hover:border-[#FFD43B] rounded-2xl overflow-hidden shadow-lg transition-all duration-200 flex flex-col"
+                    >
+                      {/* Large Food Photo Card */}
+                      <div className="relative h-48 w-full bg-[#2E3442] overflow-hidden">
+                        {restaurant.image_url && (
+                          <img
+                            src={restaurant.image_url}
+                            alt={restaurant.name}
+                            loading="lazy"
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                          />
+                        )}
+
+                        {/* Top Right Favorite Heart Button */}
+                        <button
+                          type="button"
+                          onClick={(e) => toggleFavorite(e, restaurant.id)}
+                          className="absolute top-3 right-3 w-9 h-9 rounded-full bg-white/95 text-[#1C2029] flex items-center justify-center shadow-md hover:scale-105 transition-transform"
+                          title="Save favorite"
+                        >
+                          <Heart
+                            className={`w-4 h-4 ${
+                              isFav
+                                ? "fill-[#FF6B2B] text-[#FF6B2B]"
+                                : "text-[#1C2029]"
+                            }`}
+                          />
+                        </button>
+
+                        {/* Top Left Discount Pill */}
                         {restaurant.discount_percent > 0 && (
-                          <span className="bg-[#FF6B2B]/25 text-[#FFD43B] font-semibold tracking-wider px-2.5 py-0.5 rounded-full text-[11px]">
-                            Up to {restaurant.discount_percent}% off
+                          <span className="absolute top-3 left-3 bg-[#FF6B2B] text-white text-xs font-semibold tracking-wider px-3 py-1 rounded-full shadow-md">
+                            {restaurant.discount_percent}% OFF
                           </span>
                         )}
                       </div>
-                    </div>
-                  </Link>
-                );
-              })}
-            </div>
-          )}
+
+                      {/* Card Metadata with High-Contrast Typography & Letter Spacing */}
+                      <div className="p-4 flex flex-col flex-1 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <h3 className="font-bold text-base sm:text-lg tracking-wide text-white truncate group-hover:text-[#FFD43B] transition-colors">
+                            {restaurant.name}
+                          </h3>
+                          <span className="flex items-center gap-1 text-xs font-bold tracking-wide text-[#FFD43B] shrink-0">
+                            <Star className="w-4 h-4 fill-[#FFD43B] text-[#FFD43B]" />
+                            {restaurant.rating}
+                          </span>
+                        </div>
+
+                        <p className="text-xs font-medium tracking-wide text-slate-100 leading-relaxed">
+                          From {restaurant.delivery_time} •{" "}
+                          <span className="text-[#FFD43B] font-semibold">
+                            {"Rs.".repeat(restaurant.price_tier || 1)}
+                          </span>{" "}
+                          - {restaurant.cuisine}
+                        </p>
+
+                        <div className="flex items-center gap-1.5 text-xs font-semibold tracking-wide text-[#FF8A50]">
+                          <Bike className="w-3.5 h-3.5 shrink-0" />
+                          <span>Free delivery on 1st order</span>
+                        </div>
+
+                        <div className="flex items-center justify-between text-xs text-slate-100 pt-2.5 border-t border-white/15 mt-auto">
+                          <span className="flex items-center gap-1.5 font-medium tracking-wide">
+                            <MapPin className="w-3.5 h-3.5 text-[#FF8A50]" />
+                            {restaurant.area}, Faisalabad
+                          </span>
+                          {restaurant.discount_percent > 0 && (
+                            <span className="bg-[#FF6B2B]/25 text-[#FFD43B] font-semibold tracking-wider px-2.5 py-0.5 rounded-full text-[11px]">
+                              Up to {restaurant.discount_percent}% off
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </Link>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </section>
       </main>
 
@@ -848,7 +1065,7 @@ export default function RestaurantExplorer({
               </li>
               <li>
                 <a
-                  href="https://wa.me/923001234567?text=Salam%20SP%20Food%20Support"
+                  href="https://wa.me/923328600449?text=Salam%20SP%20Food%20Support"
                   target="_blank"
                   rel="noopener noreferrer"
                   className="hover:text-[#FFD43B]"
@@ -876,14 +1093,9 @@ export default function RestaurantExplorer({
                 </Link>
               </li>
               <li>
-                <a
-                  href="https://wa.me/923001234567?text=Salam%2C%20I%20want%20to%20join%20as%20a%20rider."
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="hover:text-[#FFD43B]"
-                >
+                <Link href="/careers" className="hover:text-[#FFD43B]">
                   Become a Rider (Careers)
-                </a>
+                </Link>
               </li>
               <li>
                 <Link href="/owner" className="hover:text-[#FFD43B]">
@@ -905,8 +1117,8 @@ export default function RestaurantExplorer({
               </li>
               <li className="flex items-center gap-2">
                 <Phone className="w-4 h-4 text-[#FFD43B] shrink-0" />
-                <a href="tel:+923001234567" className="hover:text-[#FFD43B]">
-                  +92 300 1234567
+                <a href="tel:+923328600449" className="hover:text-[#FFD43B]">
+                  +92 332 860 0449
                 </a>
               </li>
               <li className="flex items-center gap-2">
@@ -924,4 +1136,4 @@ export default function RestaurantExplorer({
       </footer>
     </div>
   );
-}
+} 

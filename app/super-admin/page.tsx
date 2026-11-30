@@ -5,7 +5,6 @@ import { useEffect, useState, useCallback, useMemo } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  ShieldCheck,
   ShieldAlert,
   AlertTriangle,
   Store,
@@ -245,11 +244,19 @@ export default function SuperAdminPage() {
 
       const { data: profile } = await supabase
         .from("profiles")
-        .select("role")
+        .select("*")
         .eq("id", user.id)
-        .single();
+        .maybeSingle();
 
-      if (profile?.role === "admin") {
+      const emailLower = (user.email || "").toLowerCase().trim();
+      const hasAdminFlag =
+        Boolean(profile?.is_super_admin) ||
+        Boolean(profile?.is_admin) ||
+        profile?.role === "admin" ||
+        profile?.role === "super_admin" ||
+        emailLower === "sxaifi12@gmail.com";
+
+      if (hasAdminFlag) {
         setAuthState("authorized");
       } else {
         setAuthState("unauthorized");
@@ -293,7 +300,6 @@ export default function SuperAdminPage() {
     const supabase = createClient();
 
     try {
-      // 1. Locate matching profile by user_id or owner_email so we can promote to 'owner'
       let targetOwnerId: string | null = req.user_id;
 
       if (!targetOwnerId && req.owner_email) {
@@ -316,7 +322,6 @@ export default function SuperAdminPage() {
           .eq("id", targetOwnerId);
       }
 
-      // 2. Create live restaurant listing in `restaurants`
       const baseSlug = req.restaurant_name
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, "-")
@@ -349,7 +354,6 @@ export default function SuperAdminPage() {
         return;
       }
 
-      // 3. Mark partner request as approved
       const { error: reqErr } = await supabase
         .from("partner_requests")
         .update({ status: "approved", user_id: targetOwnerId ?? req.user_id })

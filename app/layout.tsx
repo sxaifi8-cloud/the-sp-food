@@ -1,6 +1,8 @@
+// app/layout.tsx
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { CartProvider } from "@/context/CartContext";
+import OneSignalInit from "@/components/OneSignalInit";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -45,6 +47,7 @@ export default function RootLayout({
         className="min-h-full flex flex-col bg-[#1C2029] text-white selection:bg-[#FF6B2B]/35 selection:text-[#FFD43B]"
         suppressHydrationWarning
       >
+        <OneSignalInit />
         <CartProvider>{children}</CartProvider>
       </body>
     </html>
