@@ -10,6 +10,20 @@ interface NotifyPayload {
   url?: string;
 }
 
+function normalizeDestinationUrl(rawUrl?: string): string {
+  const baseUrl = "https://www.thespfood.pk";
+  if (!rawUrl || !rawUrl.trim()) {
+    return `${baseUrl}/orders`;
+  }
+
+  const trimmed = rawUrl.trim();
+  if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+    return trimmed;
+  }
+
+  return `${baseUrl}${trimmed.startsWith("/") ? trimmed : `/${trimmed}`}`;
+}
+
 export async function POST(req: Request) {
   try {
     const appId = process.env.NEXT_PUBLIC_ONESIGNAL_APP_ID;
@@ -32,13 +46,20 @@ export async function POST(req: Request) {
       );
     }
 
-    // Build OneSignal v16 notification payload
+    const destinationUrl = normalizeDestinationUrl(url);
+
+    // Build OneSignal v16 notification payload with explicit web_url and click data
     const notificationPayload: Record<string, unknown> = {
       app_id: appId,
       target_channel: "push",
       headings: { en: title },
       contents: { en: message },
-      url: url || "https://www.thespfood.pk/orders",
+      url: destinationUrl,
+      web_url: destinationUrl,
+      chrome_web_icon: "https://www.thespfood.pk/logo.png?v=3",
+      data: {
+        url: destinationUrl,
+      },
     };
 
     if (userId) {

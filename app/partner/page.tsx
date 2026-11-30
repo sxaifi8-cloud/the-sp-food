@@ -21,6 +21,7 @@ import {
   ChefHat,
   TrendingUp,
   Pencil,
+  AlertTriangle,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { FAISALABAD_AREAS } from "@/data/areas";
@@ -73,6 +74,8 @@ export default function PartnerApplicationPage() {
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState("");
+  const [emailExistsAlert, setEmailExistsAlert] = useState("");
+  const [emailWarning, setEmailWarning] = useState("");
 
   useEffect(() => {
     const prefillUser = async () => {
@@ -133,6 +136,8 @@ export default function PartnerApplicationPage() {
     e.preventDefault();
     setSubmitting(true);
     setError("");
+    setEmailExistsAlert("");
+    setEmailWarning("");
 
     const parsedDiscount = Math.min(
       70,
@@ -149,6 +154,41 @@ export default function PartnerApplicationPage() {
     const cleanImageUrl = imageUrl.trim() || null;
 
     const supabase = createClient();
+
+    // 1. Check if this email already has an active restaurant or pending/approved application
+    const [{ data: existingRequest }, { data: existingRestaurant }] =
+      await Promise.all([
+        supabase
+          .from("partner_requests")
+          .select("id, restaurant_name, status")
+          .ilike("owner_email", cleanOwnerEmail)
+          .limit(1)
+          .maybeSingle(),
+        supabase
+          .from("restaurants")
+          .select("id, name")
+          .ilike("owner_email", cleanOwnerEmail)
+          .limit(1)
+          .maybeSingle(),
+      ]);
+
+    if (existingRestaurant) {
+      setEmailExistsAlert(
+        `A restaurant account ("${existingRestaurant.name}") is already created with ${cleanOwnerEmail}. Please sign in to open your Kitchen Portal instead of creating a duplicate account.`
+      );
+      setSubmitting(false);
+      return;
+    }
+
+    if (existingRequest) {
+      setEmailExistsAlert(
+        `An application for "${existingRequest.restaurant_name}" (${existingRequest.status}) is already created with ${cleanOwnerEmail}. Please sign in or contact Faisalabad support if you need help.`
+      );
+      setSubmitting(false);
+      return;
+    }
+
+    // 2. Insert new partner application
     const { error: insertErr } = await supabase
       .from("partner_requests")
       .insert({
@@ -168,14 +208,25 @@ export default function PartnerApplicationPage() {
       });
 
     if (insertErr) {
-      setError(insertErr.message);
+      if (
+        insertErr.code === "23505" ||
+        insertErr.message.toLowerCase().includes("duplicate") ||
+        insertErr.message.toLowerCase().includes("unique")
+      ) {
+        setEmailExistsAlert(
+          `An account or application is already created with ${cleanOwnerEmail}. Please sign in to access your Kitchen Portal.`
+        );
+      } else {
+        setError(insertErr.message);
+      }
       setSubmitting(false);
       return;
     }
 
-    // Trigger email notification Edge Function without blocking UI confirmation
-    supabase.functions
-      .invoke("notify-partner-application", {
+    // 3. Invoke Edge Function to email both Admin and Restaurant Applicant
+    const { error: fnError } = await supabase.functions.invoke(
+      "notify-partner-application",
+      {
         body: {
           record: {
             restaurant_name: cleanRestaurantName,
@@ -192,10 +243,27 @@ export default function PartnerApplicationPage() {
             status: "pending",
           },
         },
-      })
-      .catch(() => {
-        // Ignore notification error so application confirmation still succeeds
-      });
+      }
+    );
+
+    if (fnError) {
+      console.error("Edge Function notify-partner-application failed:", fnError);
+      setEmailWarning(
+        "Your application was saved in our database, but the automated confirmation email could not be sent right now."
+      );
+    }
+
+    // 4. Also send an instant OneSignal push notification to Super Admins
+    fetch("/api/notify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        role: "admin",
+        title: "New Kitchen Partner Application",
+        message: `${cleanRestaurantName} (${area}) applied by ${cleanOwnerName}.`,
+        url: "https://www.thespfood.pk/super-admin",
+      }),
+    }).catch(() => {});
 
     setDiscountInput(String(parsedDiscount));
     setSubmitting(false);
@@ -229,6 +297,12 @@ export default function PartnerApplicationPage() {
             </p>
           </div>
 
+          {emailWarning && (
+            <div className="bg-amber-500/15 border border-amber-400/40 text-amber-200 text-xs px-4 py-2.5 rounded-xl text-left">
+              {emailWarning}
+            </div>
+          )}
+
           <div className="bg-[#2E3442] border border-white/15 rounded-xl p-4 text-left text-xs text-slate-100 space-y-2">
             <p>
               Owner Login Email:{" "}
@@ -249,7 +323,7 @@ export default function PartnerApplicationPage() {
 
           <div className="pt-2 flex flex-col sm:flex-row flex-wrap items-center justify-center gap-3">
             <a
-              href={`https://wa.me/923001234567?text=${whatsappMessage}`}
+              href={`https://wa.me/923328600449?text=${whatsappMessage}`}
               target="_blank"
               rel="noopener noreferrer"
               className="w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-bold px-5 py-3 rounded-full transition-colors"
@@ -262,6 +336,7 @@ export default function PartnerApplicationPage() {
               type="button"
               onClick={() => {
                 setError("");
+                setEmailExistsAlert("");
                 setSubmitted(false);
               }}
               className="w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-[#2E3442] hover:bg-white/15 border border-[#FFD43B]/60 text-[#FFD43B] text-sm font-bold px-5 py-3 rounded-full transition-colors cursor-pointer"
@@ -447,7 +522,10 @@ export default function PartnerApplicationPage() {
                     required
                     type="email"
                     value={ownerEmail}
-                    onChange={(e) => setOwnerEmail(e.target.value)}
+                    onChange={(e) => {
+                      setOwnerEmail(e.target.value);
+                      if (emailExistsAlert) setEmailExistsAlert("");
+                    }}
                     placeholder="kitchen@example.com"
                     className="w-full bg-[#2E3442] border border-white/20 rounded-xl pl-10 pr-3.5 py-2.5 text-sm text-white placeholder:text-slate-300 outline-none focus:border-[#FFD43B]"
                   />
@@ -632,6 +710,29 @@ export default function PartnerApplicationPage() {
               />
             </div>
           </div>
+
+          {emailExistsAlert && (
+            <div className="bg-amber-500/15 border border-amber-400/50 text-amber-100 text-xs font-semibold px-4 py-3.5 rounded-xl flex items-start gap-2.5">
+              <AlertTriangle className="w-4 h-4 text-[#FFD43B] shrink-0 mt-0.5" />
+              <div className="space-y-1.5">
+                <p>{emailExistsAlert}</p>
+                <div className="flex flex-wrap gap-3 pt-0.5">
+                  <Link
+                    href="/login"
+                    className="text-[#FFD43B] underline font-bold hover:text-white"
+                  >
+                    Sign In to Existing Account →
+                  </Link>
+                  <Link
+                    href="/owner"
+                    className="text-[#FF8A50] underline font-bold hover:text-white"
+                  >
+                    Open Kitchen Portal →
+                  </Link>
+                </div>
+              </div>
+            </div>
+          )}
 
           {error && (
             <div className="bg-red-500/15 border border-red-400/40 text-red-200 text-xs font-semibold px-4 py-3 rounded-xl">
