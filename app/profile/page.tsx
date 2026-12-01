@@ -1,3 +1,4 @@
+// app/profile/page.tsx
 "use client";
 
 import { useEffect, useState } from "react";
@@ -5,6 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
+  Home,
   User,
   Mail,
   Phone,
@@ -21,6 +23,7 @@ import {
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { FAISALABAD_AREAS } from "@/data/areas";
+import ThemeToggle from "@/components/ThemeToggle";
 
 // 6 slices (60° each) — Luxury Obsidian, Gold & Ember palette with strict high-contrast text
 const WHEEL_SLICES = [
@@ -187,34 +190,46 @@ export default function ProfilePage() {
   return (
     <div className="min-h-screen max-w-6xl mx-auto px-4 sm:px-6 py-6 w-full space-y-6 pb-16">
       {/* Top Header */}
-      <header className="flex items-center justify-between gap-4 border-b border-white/10 pb-5">
-        <div className="flex items-center gap-3.5">
+      <header className="flex items-center justify-between gap-3 border-b border-white/10 pb-5">
+        <div className="flex items-center gap-3 min-w-0">
           <Link
             href="/"
-            className="bg-[#181B20] border border-white/10 p-2.5 rounded-full text-white hover:border-[#F5C542] transition-colors"
+            title="Back to Home"
+            className="bg-[#181B20] border border-white/10 p-2.5 rounded-full text-white hover:border-[#F5C542] transition-colors shrink-0"
           >
             <ArrowLeft className="w-5 h-5" />
           </Link>
-          <div>
+          <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <h1 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
+              <h1 className="text-xl sm:text-2xl font-bold text-white tracking-tight truncate">
                 My Profile
               </h1>
-              <span className="hidden sm:inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#F5C542]/15 text-[#F5C542] border border-[#F5C542]/30">
+              <span className="hidden sm:inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#F5C542]/15 text-[#F5C542] border border-[#F5C542]/30 shrink-0">
                 <Crown className="w-3 h-3" /> SP Member
               </span>
             </div>
-            <p className="text-xs text-zinc-400 mt-0.5">{email}</p>
+            <p className="text-xs text-zinc-400 mt-0.5 truncate">{email}</p>
           </div>
         </div>
 
-        <button
-          onClick={handleSignOut}
-          className="flex items-center gap-1.5 bg-[#181B20] hover:bg-red-500/15 border border-white/10 hover:border-red-500/30 text-xs font-semibold text-zinc-300 hover:text-red-400 px-4 py-2.5 rounded-full transition-colors"
-        >
-          <LogOut className="w-3.5 h-3.5" />
-          Sign Out
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <ThemeToggle />
+          <Link
+            href="/"
+            className="inline-flex items-center gap-1.5 bg-[#FF6B2B] hover:bg-[#e04e18] text-white text-xs font-bold px-3.5 py-2.5 rounded-full transition-colors"
+          >
+            <Home className="w-4 h-4" />
+            <span>Home</span>
+          </Link>
+          <button
+            type="button"
+            onClick={handleSignOut}
+            className="flex items-center gap-1.5 bg-[#181B20] hover:bg-red-500/15 border border-white/10 hover:border-red-500/30 text-xs font-semibold text-zinc-300 hover:text-red-400 px-3.5 py-2.5 rounded-full transition-colors cursor-pointer"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Sign Out</span>
+          </button>
+        </div>
       </header>
 
       {/* Luxury SP Points Banner */}
@@ -231,8 +246,11 @@ export default function ProfilePage() {
             <span className="text-sm font-semibold text-[#F5C542]">pts</span>
           </div>
           <p className="text-xs text-zinc-300">
-            Worth <span className="text-emerald-400 font-semibold">Rs. {points}</span>{" "}
-            • Redeemable at Checkout on orders over Rs. 800
+            Worth{" "}
+            <span className="text-emerald-400 font-semibold">
+              Rs. {points}
+            </span>{" "}
+            - Redeemable at Checkout on orders over Rs. 800
           </p>
         </div>
 
@@ -455,6 +473,7 @@ export default function ProfilePage() {
           )}
 
           <button
+            type="button"
             onClick={handleSpin}
             disabled={spinning || !canSpinToday()}
             className="w-full bg-gradient-to-r from-[#F5C542] to-[#FF5A1F] hover:opacity-95 disabled:from-zinc-800 disabled:to-zinc-800 disabled:text-zinc-500 text-[#0F1115] font-extrabold text-sm py-3.5 rounded-xl flex items-center justify-center gap-2 shadow-lg transition-all cursor-pointer disabled:cursor-not-allowed"
