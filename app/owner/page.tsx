@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useMemo } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -19,6 +19,10 @@ import {
   RefreshCw,
   MapPin,
   Phone,
+  Banknote,
+  TrendingUp,
+  ShoppingBag,
+  Wallet,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 
@@ -40,13 +44,23 @@ interface OwnerRestaurant {
 
 interface KitchenOrder {
   id: string;
-  status: "pending" | "preparing" | "ready" | "picked_up" | "delivered" | string;
+  status:
+    | "pending"
+    | "preparing"
+    | "ready"
+    | "picked_up"
+    | "delivered"
+    | "cancelled"
+    | string;
   customer_name: string | null;
   customer_phone: string | null;
   delivery_address: string;
   total_amount: number;
   created_at: string;
   restaurant_id: string;
+  payment_method?: string | null;
+  payment_status?: string | null;
+  payment_reference?: string | null;
 }
 
 async function compressImageFile(file: File): Promise<Blob> {
@@ -75,6 +89,8 @@ export default function OwnerPortalPage() {
   >("checking");
   const [restaurant, setRestaurant] = useState<OwnerRestaurant | null>(null);
   const [orders, setOrders] = useState<KitchenOrder[]>([]);
+  const [orderTab, setOrderTab] = useState<"active" | "all">("active");
+  const [analyticsScope, setAnalyticsScope] = useState<"today" | "all">("all");
   const [updatingOrderId, setUpdatingOrderId] = useState<string | null>(null);
 
   const [name, setName] = useState("");
@@ -94,19 +110,37 @@ export default function OwnerPortalPage() {
 
   const loadKitchenOrders = useCallback(async (restaurantId?: string) => {
     const supabase = createClient();
+
+    const coreCols =
+      "id, status, customer_name, customer_phone, delivery_address, total_amount, created_at, restaurant_id";
+    const fullCols = `${coreCols}, payment_method, payment_status, payment_reference`;
+
     let query = supabase
       .from("orders")
-      .select(
-        "id, status, customer_name, customer_phone, delivery_address, total_amount, created_at, restaurant_id"
-      )
-      .in("status", ["pending", "preparing", "ready", "picked_up"])
+      .select(fullCols)
       .order("created_at", { ascending: false });
 
     if (restaurantId) {
       query = query.eq("restaurant_id", restaurantId);
     }
 
-    const { data, error } = await query;
+    let { data, error } = await query;
+
+    if (error && error.message.includes("column")) {
+      let fallbackQuery = supabase
+        .from("orders")
+        .select(coreCols)
+        .order("created_at", { ascending: false });
+
+      if (restaurantId) {
+        fallbackQuery = fallbackQuery.eq("restaurant_id", restaurantId);
+      }
+
+      const fallbackRes = await fallbackQuery;
+      data = fallbackRes.data;
+      error = fallbackRes.error;
+    }
+
     if (!error && data) {
       setOrders(data as KitchenOrder[]);
     }
@@ -191,15 +225,43 @@ export default function OwnerPortalPage() {
 
   const handleOrderStatusChange = async (
     orderId: string,
-    nextStatus: "preparing" | "ready"
+    nextStatus: "preparing" | "ready" | "delivered"
   ) => {
     setUpdatingOrderId(orderId);
     const supabase = createClient();
-    await supabase
+    const updatePayload: Record<string, string> = { status: nextStatus };
+
+    if (nextStatus === "delivered") {
+      updatePayload.payment_status = "paid";
+    }
+
+    const { error } = await supabase
       .from("orders")
-      .update({ status: nextStatus })
+      .update(updatePayload)
       .eq("id", orderId);
+
+    if (error && error.message.includes("column")) {
+      await supabase
+        .from("orders")
+        .update({ status: nextStatus })
+        .eq("id", orderId);
+    }
+
     await loadKitchenOrders(restaurant?.id);
+    setUpdatingOrderId(null);
+  };
+
+  const handleMarkCashCollected = async (orderId: string) => {
+    setUpdatingOrderId(orderId);
+    const supabase = createClient();
+    const { error } = await supabase
+      .from("orders")
+      .update({ payment_status: "paid" })
+      .eq("id", orderId);
+
+    if (!error) {
+      await loadKitchenOrders(restaurant?.id);
+    }
     setUpdatingOrderId(null);
   };
 
@@ -275,9 +337,56 @@ export default function OwnerPortalPage() {
     router.refresh();
   };
 
+  const scopedOrders = useMemo(() => {
+    if (analyticsScope === "all") return orders;
+    const startOfToday = new Date();
+    startOfToday.setHours(0, 0, 0, 0);
+    return orders.filter(
+      (o) => new Date(o.created_at).getTime() >= startOfToday.getTime()
+    );
+  }, [orders, analyticsScope]);
+
+  const analytics = useMemo(() => {
+    const nonCancelled = scopedOrders.filter((o) => o.status !== "cancelled");
+    const delivered = scopedOrders.filter((o) => o.status === "delivered");
+    const active = orders.filter((o) =>
+      ["pending", "preparing", "ready", "picked_up"].includes(o.status)
+    );
+
+    const grossSales = delivered.reduce(
+      (sum, o) => sum + Number(o.total_amount || 0),
+      0
+    );
+
+    const codSales = delivered
+      .filter((o) => (o.payment_method || "cod").toLowerCase() === "cod")
+      .reduce((sum, o) => sum + Number(o.total_amount || 0), 0);
+
+    const onlineSales = Math.max(0, grossSales - codSales);
+    const avgOrderValue =
+      delivered.length > 0 ? Math.round(grossSales / delivered.length) : 0;
+
+    return {
+      totalOrders: nonCancelled.length,
+      deliveredCount: delivered.length,
+      activeCount: active.length,
+      grossSales,
+      codSales,
+      onlineSales,
+      avgOrderValue,
+    };
+  }, [scopedOrders, orders]);
+
+  const displayedOrders = useMemo(() => {
+    if (orderTab === "all") return orders;
+    return orders.filter((o) =>
+      ["pending", "preparing", "ready", "picked_up"].includes(o.status)
+    );
+  }, [orders, orderTab]);
+
   if (status === "checking") {
     return (
-      <div className="min-h-screen bg-[#1C2029] flex items-center justify-center text-slate-100 text-sm font-medium">
+      <div className="min-h-screen bg-[#FAF7F2] flex items-center justify-center text-zinc-900 text-sm font-semibold">
         Loading Restaurant Kitchen Studio...
       </div>
     );
@@ -285,26 +394,26 @@ export default function OwnerPortalPage() {
 
   if (status === "unauthorized") {
     return (
-      <div className="min-h-screen flex items-center justify-center px-4 bg-[#1C2029] text-white tracking-[0.015em]">
-        <div className="max-w-md w-full bg-[#242934] border border-white/15 rounded-2xl p-8 text-center space-y-4 shadow-2xl">
-          <ShieldAlert className="w-12 h-12 text-[#FF8A50] mx-auto" />
-          <h1 className="text-xl font-extrabold text-[#FFD43B]">
+      <div className="min-h-screen flex items-center justify-center px-4 bg-[#FAF7F2] text-zinc-900 tracking-[0.01em]">
+        <div className="max-w-md w-full bg-white border border-stone-200 rounded-2xl p-8 text-center space-y-4 shadow-sm">
+          <ShieldAlert className="w-12 h-12 text-[#D94E1F] mx-auto" />
+          <h1 className="text-xl font-extrabold text-zinc-900">
             Kitchen Owner Access Required
           </h1>
-          <p className="text-xs text-slate-100 leading-relaxed">
+          <p className="text-sm text-zinc-600 leading-relaxed">
             Sign in with a linked Restaurant Owner account to manage your live
-            kitchen orders, menu, and store settings.
+            kitchen orders, sales analytics, menu, and store settings.
           </p>
           <div className="flex items-center justify-center gap-3 pt-2">
             <Link
               href="/login"
-              className="bg-[#FF6B2B] hover:bg-[#ff5714] text-white text-sm font-bold px-5 py-2.5 rounded-full transition-colors"
+              className="bg-[#D94E1F] hover:bg-[#BD3F14] text-white text-sm font-bold px-5 py-2.5 rounded-full transition-colors"
             >
               Sign In
             </Link>
             <Link
               href="/"
-              className="bg-[#2E3442] border border-white/20 text-white text-sm font-semibold px-5 py-2.5 rounded-full hover:border-[#FFD43B] transition-colors"
+              className="bg-[#F3EFE6] border border-stone-300 text-zinc-900 text-sm font-semibold px-5 py-2.5 rounded-full hover:bg-stone-200/70 transition-colors"
             >
               Home
             </Link>
@@ -315,26 +424,28 @@ export default function OwnerPortalPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#1C2029] text-white pb-16 tracking-[0.015em] antialiased">
-      <header className="sticky top-0 z-40 bg-[#242934]/95 backdrop-blur-md border-b border-white/15 shadow-md">
+    <div className="min-h-screen bg-[#FAF7F2] text-zinc-900 pb-16 tracking-[0.01em] antialiased">
+      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-stone-200/90 shadow-2xs">
         <div className="max-w-4xl mx-auto px-4 h-16 flex items-center justify-between gap-3">
           <Link href="/" className="flex items-center gap-2.5 min-w-0">
             <img
               src="/logo.png?v=3"
               alt="The SP Food"
-              className="w-11 h-11 rounded-full object-cover border-2 border-[#FFD43B] shrink-0"
+              className="w-11 h-11 rounded-full object-cover border-2 border-[#D94E1F] shrink-0"
             />
             <div className="min-w-0 leading-tight">
               <div className="flex items-center gap-1.5">
-                <span className="font-bold text-base sm:text-lg text-[#FFD43B] truncate">
+                <span className="font-extrabold text-base sm:text-lg text-zinc-900 truncate">
                   {restaurant?.name || "The SP Food"}
                 </span>
-                <span className="hidden sm:inline-block text-[10px] font-bold uppercase tracking-wider bg-[#FF6B2B] text-white px-2 py-0.5 rounded-full shrink-0">
+                <span className="hidden sm:inline-block text-[10px] font-extrabold uppercase tracking-wider bg-[#D94E1F] text-white px-2 py-0.5 rounded-full shrink-0">
                   Kitchen
                 </span>
               </div>
-              <p className="text-[11px] font-medium text-slate-100 truncate">
-                {restaurant?.area ? `${restaurant.area}, Faisalabad` : "Owner Studio"}
+              <p className="text-[11px] font-medium text-zinc-600 truncate">
+                {restaurant?.area
+                  ? `${restaurant.area}, Faisalabad`
+                  : "Owner Studio"}
               </p>
             </div>
           </Link>
@@ -342,22 +453,22 @@ export default function OwnerPortalPage() {
           <div className="flex items-center gap-2 shrink-0">
             <Link
               href="/admin/menu"
-              className="inline-flex items-center gap-1.5 bg-[#2E3442] hover:bg-white/15 border border-[#FFD43B]/40 text-xs font-bold text-[#FFD43B] px-3.5 py-2 rounded-full transition-colors"
+              className="inline-flex items-center gap-1.5 bg-[#F3EFE6] hover:bg-stone-200/80 border border-stone-300 text-xs font-bold text-zinc-900 px-3.5 py-2 rounded-full transition-colors"
             >
-              <UtensilsCrossed className="w-3.5 h-3.5" />
+              <UtensilsCrossed className="w-3.5 h-3.5 text-[#D94E1F]" />
               <span>Menu</span>
             </Link>
             <Link
               href="/"
-              className="hidden sm:inline-flex items-center gap-1.5 bg-[#2E3442] hover:bg-white/15 border border-white/20 text-xs font-bold text-white px-3.5 py-2 rounded-full transition-colors"
+              className="hidden sm:inline-flex items-center gap-1.5 bg-[#F3EFE6] hover:bg-stone-200/80 border border-stone-300 text-xs font-bold text-zinc-900 px-3.5 py-2 rounded-full transition-colors"
             >
-              <Flame className="w-3.5 h-3.5 text-[#FF8A50]" />
+              <Flame className="w-3.5 h-3.5 text-[#D94E1F]" />
               <span>Storefront</span>
             </Link>
             <button
               type="button"
               onClick={handleSignOut}
-              className="bg-[#2E3442] hover:bg-red-500/20 border border-white/20 text-slate-100 hover:text-red-300 p-2.5 rounded-full transition-colors cursor-pointer"
+              className="bg-[#F3EFE6] hover:bg-rose-50 border border-stone-300 hover:border-rose-300 text-zinc-700 hover:text-rose-700 p-2.5 rounded-full transition-colors cursor-pointer"
               title="Sign Out"
             >
               <LogOut className="w-4 h-4" />
@@ -367,95 +478,251 @@ export default function OwnerPortalPage() {
       </header>
 
       <main className="max-w-4xl mx-auto px-4 py-6 space-y-6">
-        {/* Live Kitchen Orders Queue */}
-        <section className="bg-[#242934] border border-white/15 rounded-2xl p-5 sm:p-6 space-y-4 shadow-xl">
-          <div className="flex items-center justify-between gap-3 border-b border-white/15 pb-3.5">
-            <h2 className="text-base sm:text-lg font-bold text-[#FFD43B] flex items-center gap-2">
-              <ChefHat className="w-5 h-5 text-[#FF8A50]" />
-              Live Kitchen Order Queue
-            </h2>
-            <button
-              type="button"
-              onClick={() => loadKitchenOrders(restaurant?.id)}
-              className="inline-flex items-center gap-1.5 bg-[#2E3442] hover:bg-white/15 border border-white/20 text-xs font-bold text-white px-3 py-1.5 rounded-full transition-colors cursor-pointer"
-            >
-              <RefreshCw className="w-3.5 h-3.5 text-[#FFD43B]" />
-              <span>Refresh</span>
-            </button>
+        {/* Partner Sales & Orders Analytics */}
+        <section className="bg-white border border-stone-200/90 rounded-2xl p-5 sm:p-6 space-y-4 shadow-2xs">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-200 pb-3.5">
+            <div>
+              <h2 className="text-base sm:text-lg font-bold text-zinc-900 flex items-center gap-2">
+                <TrendingUp className="w-5 h-5 text-[#D94E1F]" />
+                Store Performance &amp; Sales Analytics
+              </h2>
+              <p className="text-xs text-zinc-600 mt-0.5">
+                Delivered revenue, order volume, and Cash on Delivery (COD) vs.
+                online collection breakdown.
+              </p>
+            </div>
+
+            <div className="inline-flex items-center bg-[#F3EFE6] border border-stone-300 rounded-xl p-1 text-xs font-bold">
+              <button
+                type="button"
+                onClick={() => setAnalyticsScope("today")}
+                className={`px-3 py-1 rounded-lg transition-colors cursor-pointer ${
+                  analyticsScope === "today"
+                    ? "bg-white text-zinc-900 shadow-2xs"
+                    : "text-zinc-600 hover:text-zinc-900"
+                }`}
+              >
+                Today
+              </button>
+              <button
+                type="button"
+                onClick={() => setAnalyticsScope("all")}
+                className={`px-3 py-1 rounded-lg transition-colors cursor-pointer ${
+                  analyticsScope === "all"
+                    ? "bg-white text-zinc-900 shadow-2xs"
+                    : "text-zinc-600 hover:text-zinc-900"
+                }`}
+              >
+                All Time
+              </button>
+            </div>
           </div>
 
-          {orders.length === 0 ? (
-            <div className="bg-[#2E3442] border border-white/15 rounded-xl p-6 text-center space-y-1">
-              <p className="text-sm font-bold text-white">
-                No active kitchen orders right now
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
+            <div className="bg-[#FAF7F2] border border-stone-200 rounded-xl p-3.5">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-600">
+                Delivered Sales
               </p>
-              <p className="text-xs text-slate-200">
+              <p className="text-xl font-extrabold text-emerald-700 mt-1">
+                Rs. {analytics.grossSales.toLocaleString()}
+              </p>
+              <p className="text-[11px] text-zinc-600 mt-0.5">
+                Avg Rs. {analytics.avgOrderValue.toLocaleString()} / order
+              </p>
+            </div>
+
+            <div className="bg-[#FAF7F2] border border-stone-200 rounded-xl p-3.5">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-600 flex items-center gap-1">
+                <ShoppingBag className="w-3.5 h-3.5 text-[#D94E1F]" />
+                Orders
+              </p>
+              <p className="text-xl font-extrabold text-zinc-900 mt-1">
+                {analytics.totalOrders}
+              </p>
+              <p className="text-[11px] text-zinc-600 mt-0.5">
+                {analytics.deliveredCount} delivered • {analytics.activeCount}{" "}
+                active
+              </p>
+            </div>
+
+            <div className="bg-[#FAF7F2] border border-stone-200 rounded-xl p-3.5">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-600 flex items-center gap-1">
+                <Banknote className="w-3.5 h-3.5 text-amber-700" />
+                Cash (COD)
+              </p>
+              <p className="text-xl font-extrabold text-zinc-900 mt-1">
+                Rs. {analytics.codSales.toLocaleString()}
+              </p>
+              <p className="text-[11px] text-zinc-600 mt-0.5">
+                Collected on delivery
+              </p>
+            </div>
+
+            <div className="bg-[#FAF7F2] border border-stone-200 rounded-xl p-3.5">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-600 flex items-center gap-1">
+                <Wallet className="w-3.5 h-3.5 text-sky-700" />
+                Online / Transfer
+              </p>
+              <p className="text-xl font-extrabold text-sky-800 mt-1">
+                Rs. {analytics.onlineSales.toLocaleString()}
+              </p>
+              <p className="text-[11px] text-zinc-600 mt-0.5">
+                Digital &amp; bank transfers
+              </p>
+            </div>
+          </div>
+        </section>
+
+        {/* Live Kitchen Orders Queue & Cash Collection */}
+        <section className="bg-white border border-stone-200/90 rounded-2xl p-5 sm:p-6 space-y-4 shadow-2xs">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-200 pb-3.5">
+            <h2 className="text-base sm:text-lg font-bold text-zinc-900 flex items-center gap-2">
+              <ChefHat className="w-5 h-5 text-[#D94E1F]" />
+              Kitchen Orders &amp; Cash Status
+            </h2>
+
+            <div className="flex items-center gap-2">
+              <div className="inline-flex items-center bg-[#F3EFE6] border border-stone-300 rounded-xl p-1 text-xs font-bold">
+                <button
+                  type="button"
+                  onClick={() => setOrderTab("active")}
+                  className={`px-3 py-1 rounded-lg transition-colors cursor-pointer ${
+                    orderTab === "active"
+                      ? "bg-white text-zinc-900 shadow-2xs"
+                      : "text-zinc-600 hover:text-zinc-900"
+                  }`}
+                >
+                  Active ({analytics.activeCount})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setOrderTab("all")}
+                  className={`px-3 py-1 rounded-lg transition-colors cursor-pointer ${
+                    orderTab === "all"
+                      ? "bg-white text-zinc-900 shadow-2xs"
+                      : "text-zinc-600 hover:text-zinc-900"
+                  }`}
+                >
+                  All ({orders.length})
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => loadKitchenOrders(restaurant?.id)}
+                className="inline-flex items-center gap-1.5 bg-[#F3EFE6] hover:bg-stone-200/80 border border-stone-300 text-xs font-bold text-zinc-900 px-3 py-1.5 rounded-full transition-colors cursor-pointer"
+              >
+                <RefreshCw className="w-3.5 h-3.5 text-[#D94E1F]" />
+                <span>Refresh</span>
+              </button>
+            </div>
+          </div>
+
+          {displayedOrders.length === 0 ? (
+            <div className="bg-[#FAF7F2] border border-stone-200 rounded-xl p-6 text-center space-y-1">
+              <p className="text-sm font-bold text-zinc-900">
+                No {orderTab === "active" ? "active kitchen " : ""}orders right
+                now
+              </p>
+              <p className="text-xs text-zinc-600">
                 Incoming Faisalabad customer orders appear here automatically.
               </p>
             </div>
           ) : (
             <div className="space-y-3">
-              {orders.map((order) => (
-                <div
-                  key={order.id}
-                  className="bg-[#2E3442] border border-white/15 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-                >
-                  <div className="space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-xs font-mono font-bold text-[#FFD43B]">
-                        #{order.id.slice(0, 8)}
-                      </span>
-                      <span className="text-xs font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#1C2029] text-white border border-white/15">
-                        {order.status.replace("_", " ")}
-                      </span>
-                      <span className="text-sm font-extrabold text-white">
-                        Rs. {order.total_amount}
-                      </span>
-                    </div>
-                    <p className="text-xs font-semibold text-white">
-                      {order.customer_name || "Customer"}
-                      {order.customer_phone && (
-                        <span className="inline-flex items-center gap-1 text-slate-200 font-normal ml-2">
-                          <Phone className="w-3 h-3 text-[#FFD43B]" />
-                          {order.customer_phone}
-                        </span>
-                      )}
-                    </p>
-                    <p className="text-xs text-slate-200 flex items-center gap-1">
-                      <MapPin className="w-3.5 h-3.5 text-[#FF8A50] shrink-0" />
-                      {order.delivery_address}
-                    </p>
-                  </div>
+              {displayedOrders.map((order) => {
+                const method = (order.payment_method || "cod").toLowerCase();
+                const isCod = method === "cod";
+                const isPaid =
+                  order.payment_status === "paid" ||
+                  order.status === "delivered";
 
-                  <div className="flex items-center gap-2 shrink-0">
-                    {order.status === "pending" && (
-                      <button
-                        type="button"
-                        disabled={updatingOrderId === order.id}
-                        onClick={() =>
-                          handleOrderStatusChange(order.id, "preparing")
-                        }
-                        className="bg-[#FF6B2B] hover:bg-[#ff5714] disabled:opacity-50 text-white text-xs font-bold px-4 py-2.5 rounded-xl transition-colors cursor-pointer"
-                      >
-                        Start Preparing
-                      </button>
-                    )}
-                    {(order.status === "pending" ||
-                      order.status === "preparing") && (
-                      <button
-                        type="button"
-                        disabled={updatingOrderId === order.id}
-                        onClick={() =>
-                          handleOrderStatusChange(order.id, "ready")
-                        }
-                        className="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-bold px-4 py-2.5 rounded-xl transition-colors cursor-pointer"
-                      >
-                        Mark Ready for Rider
-                      </button>
-                    )}
+                return (
+                  <div
+                    key={order.id}
+                    className="bg-[#FAF7F2] border border-stone-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                  >
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-mono font-extrabold text-[#D94E1F]">
+                          #{order.id.slice(0, 8)}
+                        </span>
+                        <span className="text-xs font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-white text-zinc-800 border border-stone-300">
+                          {order.status.replace("_", " ")}
+                        </span>
+                        <span
+                          className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${
+                            isCod
+                              ? "bg-amber-100 text-amber-900 border-amber-300"
+                              : "bg-sky-100 text-sky-900 border-sky-300"
+                          }`}
+                        >
+                          {isCod ? "Cash on Delivery" : "Online Transfer"} •{" "}
+                          {isPaid ? "Paid" : "Unpaid"}
+                        </span>
+                        <span className="text-sm font-extrabold text-zinc-900">
+                          Rs. {Number(order.total_amount || 0).toLocaleString()}
+                        </span>
+                      </div>
+
+                      <p className="text-xs font-semibold text-zinc-900">
+                        {order.customer_name || "Customer"}
+                        {order.customer_phone && (
+                          <span className="inline-flex items-center gap-1 text-zinc-600 font-normal ml-2">
+                            <Phone className="w-3 h-3 text-[#D94E1F]" />
+                            {order.customer_phone}
+                          </span>
+                        )}
+                      </p>
+
+                      <p className="text-xs text-zinc-600 flex items-center gap-1">
+                        <MapPin className="w-3.5 h-3.5 text-[#D94E1F] shrink-0" />
+                        {order.delivery_address}
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      {isCod && !isPaid && order.status !== "cancelled" && (
+                        <button
+                          type="button"
+                          disabled={updatingOrderId === order.id}
+                          onClick={() => handleMarkCashCollected(order.id)}
+                          className="bg-white hover:bg-emerald-50 border border-emerald-300 text-emerald-900 disabled:opacity-50 text-xs font-bold px-3 py-2 rounded-xl transition-colors cursor-pointer"
+                        >
+                          Cash Collected
+                        </button>
+                      )}
+
+                      {order.status === "pending" && (
+                        <button
+                          type="button"
+                          disabled={updatingOrderId === order.id}
+                          onClick={() =>
+                            handleOrderStatusChange(order.id, "preparing")
+                          }
+                          className="bg-[#D94E1F] hover:bg-[#BD3F14] disabled:opacity-50 text-white text-xs font-bold px-4 py-2.5 rounded-xl transition-colors cursor-pointer"
+                        >
+                          Start Preparing
+                        </button>
+                      )}
+
+                      {(order.status === "pending" ||
+                        order.status === "preparing") && (
+                        <button
+                          type="button"
+                          disabled={updatingOrderId === order.id}
+                          onClick={() =>
+                            handleOrderStatusChange(order.id, "ready")
+                          }
+                          className="bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white text-xs font-bold px-4 py-2.5 rounded-xl transition-colors cursor-pointer"
+                        >
+                          Mark Ready for Rider
+                        </button>
+                      )}
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </section>
@@ -463,22 +730,22 @@ export default function OwnerPortalPage() {
         {/* Store Profile & Deals Form */}
         <form
           onSubmit={handleSave}
-          className="bg-[#242934] border border-white/15 rounded-2xl p-5 sm:p-6 space-y-5 shadow-xl"
+          className="bg-white border border-stone-200/90 rounded-2xl p-5 sm:p-6 space-y-5 shadow-2xs"
         >
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/15 pb-4">
-            <h2 className="text-base sm:text-lg font-bold text-[#FFD43B] flex items-center gap-2">
-              <Store className="w-4 h-4 text-[#FFD43B]" />
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-200 pb-4">
+            <h2 className="text-base sm:text-lg font-bold text-zinc-900 flex items-center gap-2">
+              <Store className="w-4 h-4 text-[#D94E1F]" />
               Store Profile, Delivery Time &amp; Deals
             </h2>
 
-            <label className="inline-flex items-center gap-2 cursor-pointer text-xs font-bold bg-[#2E3442] border border-white/20 px-3.5 py-2 rounded-full">
+            <label className="inline-flex items-center gap-2 cursor-pointer text-xs font-bold bg-[#F3EFE6] border border-stone-300 px-3.5 py-2 rounded-full">
               <input
                 type="checkbox"
                 checked={isOpen}
                 onChange={(e) => setIsOpen(e.target.checked)}
-                className="accent-[#FF6B2B] w-4 h-4"
+                className="accent-[#D94E1F] w-4 h-4"
               />
-              <span className={isOpen ? "text-emerald-300" : "text-red-300"}>
+              <span className={isOpen ? "text-emerald-800" : "text-rose-700"}>
                 {isOpen ? "Open for Orders" : "Paused / Closed"}
               </span>
             </label>
@@ -486,7 +753,7 @@ export default function OwnerPortalPage() {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-white mb-1.5">
+              <label className="block text-xs font-bold text-zinc-900 mb-1.5">
                 Restaurant Name
               </label>
               <input
@@ -494,12 +761,12 @@ export default function OwnerPortalPage() {
                 type="text"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                className="w-full bg-[#2E3442] border border-white/20 rounded-xl px-4 py-2.5 text-sm text-white outline-none focus:border-[#FFD43B]"
+                className="w-full bg-[#FAF7F2] border border-stone-300 rounded-xl px-4 py-2.5 text-sm text-zinc-900 outline-none focus:border-[#D94E1F]"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-white mb-1.5">
+              <label className="block text-xs font-bold text-zinc-900 mb-1.5">
                 Cuisine
               </label>
               <input
@@ -507,29 +774,29 @@ export default function OwnerPortalPage() {
                 type="text"
                 value={cuisine}
                 onChange={(e) => setCuisine(e.target.value)}
-                className="w-full bg-[#2E3442] border border-white/20 rounded-xl px-4 py-2.5 text-sm text-white outline-none focus:border-[#FFD43B]"
+                className="w-full bg-[#FAF7F2] border border-stone-300 rounded-xl px-4 py-2.5 text-sm text-zinc-900 outline-none focus:border-[#D94E1F]"
               />
             </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-white mb-1.5">
+              <label className="block text-xs font-bold text-zinc-900 mb-1.5">
                 Delivery Time Label
               </label>
               <div className="relative">
-                <Clock className="w-4 h-4 text-[#FFD43B] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <Clock className="w-4 h-4 text-[#D94E1F] absolute left-3.5 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
                   value={deliveryTime}
                   onChange={(e) => setDeliveryTime(e.target.value)}
-                  className="w-full bg-[#2E3442] border border-white/20 rounded-xl pl-10 pr-3 py-2.5 text-sm text-white outline-none focus:border-[#FFD43B]"
+                  className="w-full bg-[#FAF7F2] border border-stone-300 rounded-xl pl-10 pr-3 py-2.5 text-sm text-zinc-900 outline-none focus:border-[#D94E1F]"
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-white mb-1.5">
+              <label className="block text-xs font-bold text-zinc-900 mb-1.5">
                 Est. Minutes
               </label>
               <input
@@ -538,23 +805,23 @@ export default function OwnerPortalPage() {
                 max={120}
                 value={deliveryMins}
                 onChange={(e) => setDeliveryMins(Number(e.target.value))}
-                className="w-full bg-[#2E3442] border border-white/20 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#FFD43B]"
+                className="w-full bg-[#FAF7F2] border border-stone-300 rounded-xl px-3.5 py-2.5 text-sm text-zinc-900 outline-none focus:border-[#D94E1F]"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-white mb-1.5">
+              <label className="block text-xs font-bold text-zinc-900 mb-1.5">
                 Discount (%)
               </label>
               <div className="relative">
-                <Tag className="w-4 h-4 text-[#FF8A50] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <Tag className="w-4 h-4 text-[#D94E1F] absolute left-3.5 top-1/2 -translate-y-1/2" />
                 <input
                   type="number"
                   min={0}
                   max={80}
                   value={discountPercent}
                   onChange={(e) => setDiscountPercent(Number(e.target.value))}
-                  className="w-full bg-[#2E3442] border border-white/20 rounded-xl pl-10 pr-3 py-2.5 text-sm text-white outline-none focus:border-[#FFD43B]"
+                  className="w-full bg-[#FAF7F2] border border-stone-300 rounded-xl pl-10 pr-3 py-2.5 text-sm text-zinc-900 outline-none focus:border-[#D94E1F]"
                 />
               </div>
             </div>
@@ -562,23 +829,23 @@ export default function OwnerPortalPage() {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-white mb-1.5">
+              <label className="block text-xs font-bold text-zinc-900 mb-1.5">
                 Special Deal Banner
               </label>
               <div className="relative">
-                <Sparkles className="w-4 h-4 text-[#FFD43B] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <Sparkles className="w-4 h-4 text-[#D94E1F] absolute left-3.5 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
                   value={dealBanner}
                   onChange={(e) => setDealBanner(e.target.value)}
                   placeholder="e.g. Free drink on orders Rs. 1,200+"
-                  className="w-full bg-[#2E3442] border border-white/20 rounded-xl pl-10 pr-3.5 py-2.5 text-sm text-white placeholder:text-slate-300 outline-none focus:border-[#FFD43B]"
+                  className="w-full bg-[#FAF7F2] border border-stone-300 rounded-xl pl-10 pr-3.5 py-2.5 text-sm text-zinc-900 placeholder:text-zinc-400 outline-none focus:border-[#D94E1F]"
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-white mb-1.5">
+              <label className="block text-xs font-bold text-zinc-900 mb-1.5">
                 Promo Tag
               </label>
               <input
@@ -586,18 +853,18 @@ export default function OwnerPortalPage() {
                 value={promoTag}
                 onChange={(e) => setPromoTag(e.target.value)}
                 placeholder="e.g. Combo Deal"
-                className="w-full bg-[#2E3442] border border-white/20 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder:text-slate-300 outline-none focus:border-[#FFD43B]"
+                className="w-full bg-[#FAF7F2] border border-stone-300 rounded-xl px-3.5 py-2.5 text-sm text-zinc-900 placeholder:text-zinc-400 outline-none focus:border-[#D94E1F]"
               />
             </div>
           </div>
 
           <div className="space-y-2">
-            <label className="block text-xs font-semibold text-white">
+            <label className="block text-xs font-bold text-zinc-900">
               Cover Image (Upload or Paste URL)
             </label>
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-              <label className="cursor-pointer inline-flex items-center justify-center gap-2 bg-[#2E3442] hover:bg-white/15 border border-[#FFD43B]/50 text-xs font-bold text-[#FFD43B] px-4 py-2.5 rounded-xl shrink-0 transition-colors">
-                <Upload className="w-4 h-4" />
+              <label className="cursor-pointer inline-flex items-center justify-center gap-2 bg-[#F3EFE6] hover:bg-stone-200/80 border border-stone-300 text-xs font-bold text-zinc-900 px-4 py-2.5 rounded-xl shrink-0 transition-colors">
+                <Upload className="w-4 h-4 text-[#D94E1F]" />
                 {uploading ? "Uploading..." : "Upload Photo"}
                 <input
                   type="file"
@@ -612,20 +879,20 @@ export default function OwnerPortalPage() {
                 value={imageUrl}
                 onChange={(e) => setImageUrl(e.target.value)}
                 placeholder="Or paste image URL..."
-                className="w-full bg-[#2E3442] border border-white/20 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder:text-slate-300 outline-none focus:border-[#FFD43B]"
+                className="w-full bg-[#FAF7F2] border border-stone-300 rounded-xl px-3.5 py-2.5 text-xs text-zinc-900 placeholder:text-zinc-400 outline-none focus:border-[#D94E1F]"
               />
             </div>
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-white mb-1.5">
+            <label className="block text-xs font-bold text-zinc-900 mb-1.5">
               Description
             </label>
             <textarea
               rows={3}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              className="w-full bg-[#2E3442] border border-white/20 rounded-xl px-4 py-2.5 text-sm text-white outline-none focus:border-[#FFD43B]"
+              className="w-full bg-[#FAF7F2] border border-stone-300 rounded-xl px-4 py-2.5 text-sm text-zinc-900 outline-none focus:border-[#D94E1F]"
             />
           </div>
 
@@ -633,14 +900,14 @@ export default function OwnerPortalPage() {
             <button
               type="submit"
               disabled={saving || uploading}
-              className="bg-[#FF6B2B] hover:bg-[#ff5714] disabled:opacity-50 text-white text-sm font-extrabold px-6 py-3 rounded-xl inline-flex items-center gap-2 shadow-lg shadow-[#FF6B2B]/25 transition-colors cursor-pointer"
+              className="bg-[#D94E1F] hover:bg-[#BD3F14] disabled:opacity-50 text-white text-sm font-extrabold px-6 py-3 rounded-xl inline-flex items-center gap-2 shadow-xs transition-colors cursor-pointer"
             >
               <Save className="w-4 h-4" />
               {saving ? "Saving..." : "Save Store Settings"}
             </button>
 
             {message && (
-              <span className="text-xs font-bold text-emerald-300 flex items-center gap-1">
+              <span className="text-xs font-bold text-emerald-700 flex items-center gap-1">
                 <CheckCircle2 className="w-4 h-4" />
                 {message}
               </span>

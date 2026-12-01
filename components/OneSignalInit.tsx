@@ -9,9 +9,20 @@ let isOneSignalInitialized = false;
 
 export default function OneSignalInit() {
   useEffect(() => {
-    const appId = process.env.NEXT_PUBLIC_ONESIGNAL_APP_ID;
+    if (typeof window === "undefined") return;
+
+    const hostname = window.location.hostname;
+    const isProductionDomain = hostname === "www.thespfood.pk";
+
+    // Use a separate dev OneSignal App ID on localhost if configured, otherwise skip on localhost
+    const appId = isProductionDomain
+      ? process.env.NEXT_PUBLIC_ONESIGNAL_APP_ID
+      : process.env.NEXT_PUBLIC_ONESIGNAL_DEV_APP_ID;
+
     if (!appId || isOneSignalInitialized) return;
     isOneSignalInitialized = true;
+
+    let authSubscription: { unsubscribe: () => void } | null = null;
 
     const setupOneSignal = async () => {
       try {
@@ -63,15 +74,17 @@ export default function OneSignalInit() {
           }
         });
 
-        return () => {
-          subscription.unsubscribe();
-        };
+        authSubscription = subscription;
       } catch (error) {
-        console.error("OneSignal initialization error:", error);
+        console.warn("OneSignal initialization skipped:", error);
       }
     };
 
     setupOneSignal();
+
+    return () => {
+      authSubscription?.unsubscribe();
+    };
   }, []);
 
   return null;

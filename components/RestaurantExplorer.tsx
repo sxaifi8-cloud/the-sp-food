@@ -1,3 +1,4 @@
+// components/RestaurantExplorer.tsx
 "use client";
 
 import { useState, useMemo, useEffect, useRef } from "react";
@@ -30,6 +31,7 @@ import {
 import { FAISALABAD_AREAS } from "@/data/areas";
 import { useCart } from "@/context/CartContext";
 import { createClient } from "@/lib/supabase/client";
+import ThemeToggle from "@/components/ThemeToggle";
 import type { Restaurant } from "@/types";
 
 interface DiscountProduct {
@@ -107,7 +109,6 @@ export default function RestaurantExplorer({
     "recommended"
   );
 
-  // Discounted menu products state
   const [dealProducts, setDealProducts] = useState<DiscountProduct[]>([]);
   const [loadingDealProducts, setLoadingDealProducts] = useState(false);
 
@@ -170,7 +171,6 @@ export default function RestaurantExplorer({
     return () => subscription.unsubscribe();
   }, []);
 
-  // Fetch products belonging to discounted stores (or discounted menu_items) when onlyDeals is clicked
   useEffect(() => {
     if (!onlyDeals) return;
 
@@ -367,6 +367,13 @@ export default function RestaurantExplorer({
                 </button>
               </div>
 
+              <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-[#2E3442] border border-white/15">
+                <span className="text-xs font-semibold text-white">
+                  Appearance
+                </span>
+                <ThemeToggle />
+              </div>
+
               <nav className="space-y-1.5 text-sm font-medium tracking-wide">
                 <Link
                   href="/orders"
@@ -428,18 +435,17 @@ export default function RestaurantExplorer({
                   <ChevronRight className="w-4 h-4 text-slate-300" />
                 </Link>
 
-                <a
-                  href="https://wa.me/923328600449?text=Salam%20SP%20Food%20Support"
-                  target="_blank"
-                  rel="noopener noreferrer"
+                <Link
+                  href="/complaints"
+                  onClick={() => setDrawerOpen(false)}
                   className="flex items-center justify-between px-3 py-3 rounded-xl hover:bg-white/10 text-white"
                 >
                   <span className="flex items-center gap-3">
-                    <HelpCircle className="w-4 h-4 text-emerald-400" />
-                    Help Center (WhatsApp)
+                    <HelpCircle className="w-4 h-4 text-[#FFD43B]" />
+                    Help Center &amp; Complaints
                   </span>
                   <ChevronRight className="w-4 h-4 text-slate-300" />
-                </a>
+                </Link>
               </nav>
             </div>
 
@@ -500,8 +506,10 @@ export default function RestaurantExplorer({
             </div>
           </Link>
 
-          {/* Right Orders + Cart */}
+          {/* Right Theme Toggle + Orders + Cart */}
           <div className="flex items-center gap-2 shrink-0">
+            <ThemeToggle />
+
             <Link
               href="/orders"
               className="hidden md:flex items-center gap-1.5 bg-[#2E3442] hover:bg-white/15 border border-white/15 text-white text-xs font-semibold tracking-wide px-3.5 py-2 rounded-full"
@@ -1064,14 +1072,9 @@ export default function RestaurantExplorer({
                 </Link>
               </li>
               <li>
-                <a
-                  href="https://wa.me/923328600449?text=Salam%20SP%20Food%20Support"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="hover:text-[#FFD43B]"
-                >
+                <Link href="/complaints" className="hover:text-[#FFD43B]">
                   Help Center &amp; Complaints
-                </a>
+                </Link>
               </li>
               <li>
                 <Link href="/profile" className="hover:text-[#FFD43B]">
@@ -1136,4 +1139,4 @@ export default function RestaurantExplorer({
       </footer>
     </div>
   );
-} 
+}

@@ -1,13 +1,29 @@
+/* app/globals.css */
 @import "tailwindcss";
 
-:root {
+:root,
+[data-theme="light"] {
+  --background: #FAF6EE;
+  --surface: #FFFDF8;
+  --surface-elevated: #F3EDE0;
+  --foreground: #1E1B18;
+  --muted-foreground: #575049;
+  --accent-orange: #FF6B2B;
+  --accent-orange-bright: #EA580C;
+  --accent-yellow: #B45309;
+  --border-subtle: rgba(30, 27, 24, 0.12);
+}
+
+[data-theme="dark"] {
   --background: #1C2029;
   --surface: #242934;
   --surface-elevated: #2E3442;
   --foreground: #FFFFFF;
+  --muted-foreground: #E2E8F0;
   --accent-orange: #FF6B2B;
   --accent-orange-bright: #FF8A50;
   --accent-yellow: #FFD43B;
+  --border-subtle: rgba(255, 255, 255, 0.15);
 }
 
 @theme inline {
@@ -20,15 +36,80 @@
 
 html,
 body {
-  background-color: #1C2029;
-  color: #FFFFFF;
+  background-color: var(--background);
+  color: var(--foreground);
   margin: 0;
   padding: 0;
   font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
   letter-spacing: 0.015em;
+  transition: background-color 0.2s ease, color 0.2s ease;
 }
 
 ::selection {
   background-color: rgba(255, 107, 43, 0.35);
   color: #FFD43B;
+}
+
+/* Automatic Warm Cream (Light) & Charcoal (Dark) mapping across existing pages */
+.bg-\[\#1C2029\] {
+  background-color: var(--background) !important;
+  color: var(--foreground);
+}
+
+.bg-\[\#242934\],
+.bg-\[\#242934\]\/95 {
+  background-color: var(--surface) !important;
+}
+
+.bg-\[\#2E3442\] {
+  background-color: var(--surface-elevated) !important;
+}
+
+[data-theme="light"] .text-white {
+  color: var(--foreground) !important;
+}
+
+/* Preserve crisp white text inside solid orange, emerald, and red buttons/badges */
+[data-theme="light"] .bg-\[\#FF6B2B\] .text-white,
+[data-theme="light"] .bg-\[\#FF6B2B\].text-white,
+[data-theme="light"] .from-\[\#FF6B2B\] .text-white,
+[data-theme="light"] .bg-emerald-600.text-white,
+[data-theme="light"] .bg-red-500.text-white {
+  color: #FFFFFF !important;
+}
+
+[data-theme="light"] .text-slate-100,
+[data-theme="light"] .text-slate-200,
+[data-theme="light"] .text-slate-300 {
+  color: var(--muted-foreground) !important;
+}
+
+[data-theme="light"] .placeholder\:text-slate-200::placeholder,
+[data-theme="light"] .placeholder\:text-slate-300::placeholder {
+  color: #78716C !important;
+}
+
+[data-theme="light"] .text-\[\#FFD43B\] {
+  color: var(--accent-yellow) !important;
+}
+
+[data-theme="light"] .text-\[\#FF8A50\] {
+  color: var(--accent-orange-bright) !important;
+}
+
+/* Keep bright gold inside solid orange promo banners */
+[data-theme="light"] .from-\[\#FF6B2B\] .text-\[\#FFD43B\] {
+  color: #FEF08A !important;
+}
+
+[data-theme="light"] .border-white\/15,
+[data-theme="light"] .border-white\/20,
+[data-theme="light"] .border-white\/10 {
+  border-color: var(--border-subtle) !important;
+}
+
+[data-theme="light"] .shadow-lg,
+[data-theme="light"] .shadow-md,
+[data-theme="light"] .shadow-xl {
+  box-shadow: 0 6px 20px -4px rgba(30, 27, 24, 0.08) !important;
 }

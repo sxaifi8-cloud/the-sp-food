@@ -28,8 +28,11 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#1C2029",
-  colorScheme: "dark",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#FAF6EE" },
+    { media: "(prefers-color-scheme: dark)", color: "#1C2029" },
+  ],
+  colorScheme: "light dark",
 };
 
 export default function RootLayout({
@@ -40,6 +43,7 @@ export default function RootLayout({
   return (
     <html
       lang="en"
+      data-theme="light"
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
       suppressHydrationWarning
     >
@@ -47,6 +51,11 @@ export default function RootLayout({
         className="min-h-full flex flex-col bg-[#1C2029] text-white selection:bg-[#FF6B2B]/35 selection:text-[#FFD43B]"
         suppressHydrationWarning
       >
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `(function(){try{var t=localStorage.getItem("sp_food_theme");document.documentElement.setAttribute("data-theme",t==="dark"?"dark":"light");}catch(e){}})();`,
+          }}
+        />
         <OneSignalInit />
         <CartProvider>{children}</CartProvider>
       </body>

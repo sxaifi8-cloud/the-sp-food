@@ -19,7 +19,6 @@ import {
   Search,
   X,
   Plus,
-  ChevronRight,
   Download,
   SlidersHorizontal,
   MapPin,
@@ -33,6 +32,10 @@ import {
   UserCheck,
   Mail,
   Trash2,
+  Pencil,
+  Power,
+  Archive,
+  RotateCcw,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { FAISALABAD_AREAS } from "@/data/areas";
@@ -68,12 +71,22 @@ interface SuperOrder {
   order_items: SuperOrderItem[];
 }
 
+interface ProfileRecord {
+  id: string;
+  email?: string | null;
+  full_name?: string | null;
+  name?: string | null;
+  phone?: string | null;
+  role?: string | null;
+}
+
 interface RestaurantRecord {
   id: string;
   name: string;
   slug: string;
   cuisine: string;
   area: string;
+  address?: string | null;
   description: string | null;
   image_url: string | null;
   rating: number;
@@ -83,7 +96,19 @@ interface RestaurantRecord {
   price_tier: number;
   deal_banner?: string | null;
   owner_id?: string | null;
+  owner_name?: string | null;
+  owner_email?: string | null;
+  owner_phone?: string | null;
   is_open?: boolean | null;
+  is_archived?: boolean | null;
+}
+
+interface ResolvedRestaurantProfile {
+  ownerName: string;
+  ownerEmail: string;
+  ownerPhone: string;
+  streetAddress: string;
+  sourceLabel: string;
 }
 
 interface PartnerRequestRecord {
@@ -106,13 +131,25 @@ interface PartnerRequestRecord {
 
 const DELAY_THRESHOLD_MINS = 25;
 
+const QUICK_FAISALABAD_ZONES = Array.from(
+  new Set([
+    "Satiana Road",
+    "D Ground",
+    "Kohinoor",
+    "People's Colony No. 1",
+    "People's Colony No. 2",
+    "Madina Town",
+    ...FAISALABAD_AREAS,
+  ])
+);
+
 const STATUS_BADGE: Record<SuperOrder["status"], string> = {
-  pending: "bg-amber-500/20 text-amber-200 border-amber-400/40",
-  preparing: "bg-[#FF6B2B]/20 text-[#FF8A50] border-[#FF6B2B]/40",
-  ready: "bg-sky-500/20 text-sky-200 border-sky-400/40",
-  picked_up: "bg-purple-500/20 text-purple-200 border-purple-400/40",
-  delivered: "bg-emerald-500/20 text-emerald-200 border-emerald-400/40",
-  cancelled: "bg-red-500/20 text-red-200 border-red-400/40",
+  pending: "bg-amber-100 text-amber-900 border-amber-300",
+  preparing: "bg-orange-100 text-orange-900 border-orange-300",
+  ready: "bg-sky-100 text-sky-900 border-sky-300",
+  picked_up: "bg-purple-100 text-purple-900 border-purple-300",
+  delivered: "bg-emerald-100 text-emerald-900 border-emerald-300",
+  cancelled: "bg-rose-100 text-rose-900 border-rose-300",
 };
 
 async function compressImageFile(file: File): Promise<Blob> {
@@ -147,10 +184,24 @@ export default function SuperAdminPage() {
   >("checking");
   const [orders, setOrders] = useState<SuperOrder[]>([]);
   const [restaurants, setRestaurants] = useState<RestaurantRecord[]>([]);
+  const [profilesMap, setProfilesMap] = useState<Record<string, ProfileRecord>>(
+    {}
+  );
   const [partnerRequests, setPartnerRequests] = useState<
     PartnerRequestRecord[]
   >([]);
+  const [openComplaintsCount, setOpenComplaintsCount] = useState<number>(0);
   const [loading, setLoading] = useState(true);
+
+  // Archived Filter & Restaurant Action State
+  const [showArchived, setShowArchived] = useState(false);
+  const [restaurantActionId, setRestaurantActionId] = useState<string | null>(
+    null
+  );
+  const [restaurantNotice, setRestaurantNotice] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
 
   // Partner Request Approval State
   const [processingReqId, setProcessingReqId] = useState<string | null>(null);
@@ -183,36 +234,50 @@ export default function SuperAdminPage() {
   const [formName, setFormName] = useState("");
   const [formSlug, setFormSlug] = useState("");
   const [formCuisine, setFormCuisine] = useState("Burgers & Fast Food");
-  const [formArea, setFormArea] = useState("D Ground");
+  const [formArea, setFormArea] = useState("Satiana Road");
+  const [formAddress, setFormAddress] = useState("");
+  const [formOwnerName, setFormOwnerName] = useState("");
+  const [formOwnerEmail, setFormOwnerEmail] = useState("");
+  const [formOwnerPhone, setFormOwnerPhone] = useState("");
   const [formDescription, setFormDescription] = useState("");
   const [formImageUrl, setFormImageUrl] = useState("");
   const [formDeliveryTime, setFormDeliveryTime] = useState("25-35 min");
   const [formDeliveryMins, setFormDeliveryMins] = useState(30);
   const [formDiscount, setFormDiscount] = useState(0);
   const [formPriceTier, setFormPriceTier] = useState(2);
+  const [formIsOpen, setFormIsOpen] = useState(true);
 
   const fetchDashboardData = useCallback(async () => {
     const supabase = createClient();
 
-    const [ordersRes, restRes, reqRes] = await Promise.all([
-      supabase
-        .from("orders")
-        .select(
+    const [ordersRes, restRes, reqRes, complaintsRes, profilesRes] =
+      await Promise.all([
+        supabase
+          .from("orders")
+          .select(
+            `
+            id, customer_id, restaurant_id, status, customer_name, customer_phone,
+            delivery_area, delivery_address, delivery_fee, total_amount, created_at,
+            rider_name, rider_phone,
+            restaurants ( id, name, area, slug ),
+            order_items ( id, quantity, price, menu_items ( name ) )
           `
-          id, customer_id, restaurant_id, status, customer_name, customer_phone,
-          delivery_area, delivery_address, delivery_fee, total_amount, created_at,
-          rider_name, rider_phone,
-          restaurants ( id, name, area, slug ),
-          order_items ( id, quantity, price, menu_items ( name ) )
-        `
-        )
-        .order("created_at", { ascending: false }),
-      supabase.from("restaurants").select("*").order("name", { ascending: true }),
-      supabase
-        .from("partner_requests")
-        .select("*")
-        .order("created_at", { ascending: false }),
-    ]);
+          )
+          .order("created_at", { ascending: false }),
+        supabase
+          .from("restaurants")
+          .select("*")
+          .order("name", { ascending: true }),
+        supabase
+          .from("partner_requests")
+          .select("*")
+          .order("created_at", { ascending: false }),
+        supabase
+          .from("complaints")
+          .select("id", { count: "exact", head: true })
+          .in("status", ["open", "investigating"]),
+        supabase.from("profiles").select("*"),
+      ]);
 
     if (!ordersRes.error && ordersRes.data) {
       const fetched = ordersRes.data as unknown as SuperOrder[];
@@ -226,6 +291,16 @@ export default function SuperAdminPage() {
     }
     if (!reqRes.error && reqRes.data) {
       setPartnerRequests(reqRes.data as PartnerRequestRecord[]);
+    }
+    if (!complaintsRes.error && typeof complaintsRes.count === "number") {
+      setOpenComplaintsCount(complaintsRes.count);
+    }
+    if (!profilesRes.error && profilesRes.data) {
+      const map: Record<string, ProfileRecord> = {};
+      for (const p of profilesRes.data as ProfileRecord[]) {
+        map[p.id] = p;
+      }
+      setProfilesMap(map);
     }
     setLoading(false);
   }, []);
@@ -283,7 +358,17 @@ export default function SuperAdminPage() {
       )
       .on(
         "postgres_changes",
+        { event: "*", schema: "public", table: "restaurants" },
+        () => fetchDashboardData()
+      )
+      .on(
+        "postgres_changes",
         { event: "*", schema: "public", table: "partner_requests" },
+        () => fetchDashboardData()
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "complaints" },
         () => fetchDashboardData()
       )
       .subscribe();
@@ -293,6 +378,201 @@ export default function SuperAdminPage() {
       supabase.removeChannel(channel);
     };
   }, [authState, fetchDashboardData]);
+
+  const resolveRestaurantProfile = useCallback(
+    (rest: RestaurantRecord): ResolvedRestaurantProfile => {
+      const linkedProfile = rest.owner_id ? profilesMap[rest.owner_id] : undefined;
+      const matchedRequest = partnerRequests.find(
+        (r) =>
+          (rest.owner_id && r.user_id === rest.owner_id) ||
+          r.restaurant_name.trim().toLowerCase() ===
+            rest.name.trim().toLowerCase()
+      );
+
+      const ownerName =
+        rest.owner_name?.trim() ||
+        linkedProfile?.full_name?.trim() ||
+        linkedProfile?.name?.trim() ||
+        matchedRequest?.owner_name?.trim() ||
+        "Unassigned";
+
+      const ownerEmail =
+        rest.owner_email?.trim() ||
+        linkedProfile?.email?.trim() ||
+        matchedRequest?.owner_email?.trim() ||
+        "";
+
+      const ownerPhone =
+        rest.owner_phone?.trim() ||
+        linkedProfile?.phone?.trim() ||
+        matchedRequest?.owner_phone?.trim() ||
+        "";
+
+      const streetAddress = rest.address?.trim() || "";
+
+      const sourceLabel = linkedProfile
+        ? "Linked Owner Account"
+        : matchedRequest
+        ? "Partner Application"
+        : rest.owner_email || rest.owner_phone
+        ? "Restaurant Record"
+        : "No Linked Account";
+
+      return {
+        ownerName,
+        ownerEmail,
+        ownerPhone,
+        streetAddress,
+        sourceLabel,
+      };
+    },
+    [profilesMap, partnerRequests]
+  );
+
+  const handleToggleRestaurantOpen = async (
+    rest: RestaurantRecord,
+    e?: React.MouseEvent
+  ) => {
+    e?.stopPropagation();
+    setRestaurantActionId(rest.id);
+    setRestaurantNotice(null);
+
+    const nextOpenState = !(rest.is_open ?? true);
+    const supabase = createClient();
+    const { error } = await supabase
+      .from("restaurants")
+      .update({ is_open: nextOpenState })
+      .eq("id", rest.id);
+
+    if (error) {
+      setRestaurantNotice({
+        type: "error",
+        text: `Failed to update store status: ${error.message}`,
+      });
+    } else {
+      setRestaurantNotice({
+        type: "success",
+        text: `${rest.name} is now marked as ${
+          nextOpenState ? "Open for Orders" : "Temporarily Closed"
+        }.`,
+      });
+      if (activeRestaurant?.id === rest.id) {
+        setFormIsOpen(nextOpenState);
+        setActiveRestaurant({ ...rest, is_open: nextOpenState });
+      }
+      await fetchDashboardData();
+    }
+
+    setRestaurantActionId(null);
+  };
+
+  const handleRestoreRestaurant = async (
+    rest: RestaurantRecord,
+    e?: React.MouseEvent
+  ) => {
+    e?.stopPropagation();
+    setRestaurantActionId(rest.id);
+    setRestaurantNotice(null);
+
+    const supabase = createClient();
+    const { error } = await supabase
+      .from("restaurants")
+      .update({ is_archived: false, is_open: true })
+      .eq("id", rest.id);
+
+    if (error) {
+      setRestaurantNotice({
+        type: "error",
+        text: `Failed to restore "${rest.name}": ${error.message}`,
+      });
+    } else {
+      setRestaurantNotice({
+        type: "success",
+        text: `"${rest.name}" has been restored and reopened.`,
+      });
+      await fetchDashboardData();
+    }
+
+    setRestaurantActionId(null);
+  };
+
+  const handleDeleteOrArchiveRestaurant = async (
+    rest: RestaurantRecord,
+    orderCount: number,
+    e?: React.MouseEvent
+  ) => {
+    e?.stopPropagation();
+
+    const confirmMessage =
+      orderCount > 0
+        ? `"${rest.name}" has ${orderCount} order record(s). Archive & close it while preserving historical order data?`
+        : `Delete "${rest.name}" permanently from The SP Food? This cannot be undone.`;
+
+    if (!window.confirm(confirmMessage)) return;
+
+    setRestaurantActionId(rest.id);
+    setRestaurantNotice(null);
+    const supabase = createClient();
+
+    if (orderCount > 0) {
+      const { error: archiveErr } = await supabase
+        .from("restaurants")
+        .update({ is_open: false, is_archived: true })
+        .eq("id", rest.id);
+
+      if (archiveErr) {
+        const { error: closeErr } = await supabase
+          .from("restaurants")
+          .update({ is_open: false })
+          .eq("id", rest.id);
+
+        if (closeErr) {
+          setRestaurantNotice({
+            type: "error",
+            text: `Could not close/archive "${rest.name}": ${closeErr.message}`,
+          });
+        } else {
+          setRestaurantNotice({
+            type: "success",
+            text: `"${rest.name}" was closed (run the SQL migration to enable is_archived hiding).`,
+          });
+        }
+      } else {
+        setRestaurantNotice({
+          type: "success",
+          text: `"${rest.name}" was archived and closed while preserving ${orderCount} historical order(s).`,
+        });
+      }
+    } else {
+      const { error: delErr } = await supabase
+        .from("restaurants")
+        .delete()
+        .eq("id", rest.id);
+
+      if (delErr) {
+        setRestaurantNotice({
+          type: "error",
+          text: `Failed to delete "${rest.name}": ${delErr.message}`,
+        });
+      } else {
+        setRestaurantNotice({
+          type: "success",
+          text: `"${rest.name}" has been deleted.`,
+        });
+      }
+    }
+
+    if (selectedRestaurantId === rest.id) {
+      setSelectedRestaurantId("all");
+    }
+    if (activeRestaurant?.id === rest.id) {
+      setDrawerOpen(false);
+      setActiveRestaurant(null);
+    }
+
+    await fetchDashboardData();
+    setRestaurantActionId(null);
+  };
 
   const handleApproveAndPromote = async (req: PartnerRequestRecord) => {
     setProcessingReqId(req.id);
@@ -328,7 +608,7 @@ export default function SuperAdminPage() {
         .replace(/(^-|-$)/g, "");
       const uniqueSlug = `${baseSlug || "kitchen"}-${req.id.slice(0, 4)}`;
 
-      const { error: restErr } = await supabase.from("restaurants").insert({
+      const baseInsertPayload = {
         name: req.restaurant_name.trim(),
         slug: uniqueSlug,
         cuisine: req.cuisine.trim(),
@@ -343,7 +623,21 @@ export default function SuperAdminPage() {
         deal_banner: req.deal_banner,
         owner_id: targetOwnerId,
         is_open: true,
+      };
+
+      let { error: restErr } = await supabase.from("restaurants").insert({
+        ...baseInsertPayload,
+        owner_name: req.owner_name.trim(),
+        owner_email: req.owner_email.trim(),
+        owner_phone: req.owner_phone.trim(),
       });
+
+      if (restErr && restErr.message.includes("column")) {
+        const fallbackRes = await supabase
+          .from("restaurants")
+          .insert(baseInsertPayload);
+        restErr = fallbackRes.error;
+      }
 
       if (restErr) {
         setPartnerNotice({
@@ -416,18 +710,26 @@ export default function SuperAdminPage() {
   };
 
   const openEditDrawer = (rest: RestaurantRecord) => {
+    const resolved = resolveRestaurantProfile(rest);
     setDrawerMode("edit");
     setActiveRestaurant(rest);
     setFormName(rest.name);
     setFormSlug(rest.slug);
     setFormCuisine(rest.cuisine || "");
-    setFormArea(rest.area || "D Ground");
+    setFormArea(rest.area || "Satiana Road");
+    setFormAddress(resolved.streetAddress);
+    setFormOwnerName(
+      resolved.ownerName === "Unassigned" ? "" : resolved.ownerName
+    );
+    setFormOwnerEmail(resolved.ownerEmail);
+    setFormOwnerPhone(resolved.ownerPhone);
     setFormDescription(rest.description || "");
     setFormImageUrl(rest.image_url || "");
     setFormDeliveryTime(rest.delivery_time || "25-35 min");
     setFormDeliveryMins(rest.delivery_minutes || 30);
     setFormDiscount(rest.discount_percent || 0);
     setFormPriceTier(rest.price_tier || 2);
+    setFormIsOpen(rest.is_open ?? true);
     setRestSaveMsg("");
     setDrawerOpen(true);
   };
@@ -438,13 +740,18 @@ export default function SuperAdminPage() {
     setFormName("");
     setFormSlug("");
     setFormCuisine("Burgers & Fast Food");
-    setFormArea("D Ground");
+    setFormArea("Satiana Road");
+    setFormAddress("");
+    setFormOwnerName("");
+    setFormOwnerEmail("");
+    setFormOwnerPhone("");
     setFormDescription("");
     setFormImageUrl("");
     setFormDeliveryTime("25-35 min");
     setFormDeliveryMins(30);
     setFormDiscount(0);
     setFormPriceTier(2);
+    setFormIsOpen(true);
     setRestSaveMsg("");
     setDrawerOpen(true);
   };
@@ -496,35 +803,62 @@ export default function SuperAdminPage() {
         .replace(/[^a-z0-9]+/g, "-")
         .replace(/(^-|-$)/g, "");
 
-    const payload = {
+    const corePayload = {
       name: formName.trim(),
       slug: generatedSlug,
       cuisine: formCuisine.trim(),
-      area: formArea,
+      area: formArea.trim() || "Faisalabad",
       description: formDescription.trim() || null,
       image_url: formImageUrl.trim() || null,
       delivery_time: formDeliveryTime.trim(),
       delivery_minutes: Number(formDeliveryMins) || 30,
       discount_percent: Number(formDiscount) || 0,
       price_tier: Number(formPriceTier) || 2,
+      is_open: formIsOpen,
+    };
+
+    const extendedPayload = {
+      ...corePayload,
+      address: formAddress.trim() || null,
+      owner_name: formOwnerName.trim() || null,
+      owner_email: formOwnerEmail.trim() || null,
+      owner_phone: formOwnerPhone.trim() || null,
     };
 
     if (drawerMode === "edit" && activeRestaurant) {
-      const { error } = await supabase
+      let { error } = await supabase
         .from("restaurants")
-        .update(payload)
+        .update(extendedPayload)
         .eq("id", activeRestaurant.id);
+
+      if (error && error.message.includes("column")) {
+        const fallback = await supabase
+          .from("restaurants")
+          .update(corePayload)
+          .eq("id", activeRestaurant.id);
+        error = fallback.error;
+      }
+
       if (error) {
         setRestSaveMsg(`Error: ${error.message}`);
       } else {
-        setRestSaveMsg("Restaurant updated!");
+        setRestSaveMsg("Restaurant profile updated!");
         await fetchDashboardData();
       }
     } else {
-      const { error } = await supabase.from("restaurants").insert({
-        ...payload,
+      let { error } = await supabase.from("restaurants").insert({
+        ...extendedPayload,
         rating: 4.8,
       });
+
+      if (error && error.message.includes("column")) {
+        const fallback = await supabase.from("restaurants").insert({
+          ...corePayload,
+          rating: 4.8,
+        });
+        error = fallback.error;
+      }
+
       if (error) {
         setRestSaveMsg(`Error: ${error.message}`);
       } else {
@@ -606,6 +940,11 @@ export default function SuperAdminPage() {
     [partnerRequests]
   );
 
+  const archivedCount = useMemo(
+    () => restaurants.filter((r) => Boolean(r.is_archived)).length,
+    [restaurants]
+  );
+
   const filteredRequests = useMemo(() => {
     const q = searchQuery.toLowerCase().trim();
     if (!q) return partnerRequests;
@@ -624,6 +963,7 @@ export default function SuperAdminPage() {
   const enrichedRestaurants = useMemo(() => {
     const q = searchQuery.toLowerCase().trim();
     return restaurants
+      .filter((rest) => (showArchived ? true : !rest.is_archived))
       .map((rest) => {
         const restOrders = orders.filter((o) => o.restaurant_id === rest.id);
         const delivered = restOrders.filter((o) => o.status === "delivered");
@@ -635,8 +975,13 @@ export default function SuperAdminPage() {
           (sum, o) => sum + (o.total_amount || 0),
           0
         );
+        const ownerProfile = resolveRestaurantProfile(rest);
+
         return {
           ...rest,
+          isOpenEffective: rest.is_open ?? true,
+          isArchivedEffective: Boolean(rest.is_archived),
+          ownerProfile,
           totalOrders: restOrders.length,
           activeCount: active.length,
           delayedCount: delayed.length,
@@ -648,10 +993,21 @@ export default function SuperAdminPage() {
         return (
           r.name.toLowerCase().includes(q) ||
           r.area.toLowerCase().includes(q) ||
-          r.cuisine.toLowerCase().includes(q)
+          r.cuisine.toLowerCase().includes(q) ||
+          r.ownerProfile.ownerName.toLowerCase().includes(q) ||
+          r.ownerProfile.ownerEmail.toLowerCase().includes(q) ||
+          r.ownerProfile.ownerPhone.toLowerCase().includes(q) ||
+          r.ownerProfile.streetAddress.toLowerCase().includes(q)
         );
       });
-  }, [restaurants, orders, searchQuery, isOrderDelayed]);
+  }, [
+    restaurants,
+    orders,
+    searchQuery,
+    isOrderDelayed,
+    showArchived,
+    resolveRestaurantProfile,
+  ]);
 
   const filteredOrders = useMemo(() => {
     const q = searchQuery.toLowerCase().trim();
@@ -712,9 +1068,14 @@ export default function SuperAdminPage() {
     URL.revokeObjectURL(url);
   };
 
+  const activeDrawerProfile = useMemo(
+    () => (activeRestaurant ? resolveRestaurantProfile(activeRestaurant) : null),
+    [activeRestaurant, resolveRestaurantProfile]
+  );
+
   if (authState === "checking") {
     return (
-      <div className="min-h-screen bg-[#1C2029] flex items-center justify-center text-slate-100 text-sm font-medium">
+      <div className="min-h-screen bg-[#FAF7F2] flex items-center justify-center text-zinc-900 text-sm font-semibold">
         Verifying Super Admin access...
       </div>
     );
@@ -722,26 +1083,26 @@ export default function SuperAdminPage() {
 
   if (authState === "unauthorized") {
     return (
-      <div className="min-h-screen bg-[#1C2029] text-white flex items-center justify-center px-4 tracking-[0.015em]">
-        <div className="max-w-md w-full bg-[#242934] border border-white/15 rounded-2xl p-8 text-center space-y-4 shadow-2xl">
-          <ShieldAlert className="w-12 h-12 text-[#FF8A50] mx-auto" />
-          <h1 className="text-xl font-extrabold text-[#FFD43B]">
+      <div className="min-h-screen bg-[#FAF7F2] text-zinc-900 flex items-center justify-center px-4 tracking-[0.01em]">
+        <div className="max-w-md w-full bg-white border border-stone-200 rounded-2xl p-8 text-center space-y-4 shadow-sm">
+          <ShieldAlert className="w-12 h-12 text-[#D94E1F] mx-auto" />
+          <h1 className="text-xl font-extrabold text-zinc-900">
             Restricted Control Tower
           </h1>
-          <p className="text-xs text-slate-100 leading-relaxed">
+          <p className="text-sm text-zinc-600 leading-relaxed">
             Sign in with an Admin account to view platform-wide orders, partner
             applications, and delays.
           </p>
           <div className="flex items-center justify-center gap-3 pt-2">
             <Link
               href="/login"
-              className="bg-[#FF6B2B] hover:bg-[#ff5714] text-white text-sm font-bold px-5 py-2.5 rounded-full transition-colors"
+              className="bg-[#D94E1F] hover:bg-[#BD3F14] text-white text-sm font-bold px-5 py-2.5 rounded-full transition-colors"
             >
               Sign In
             </Link>
             <Link
               href="/"
-              className="bg-[#2E3442] border border-white/20 text-white text-sm font-semibold px-5 py-2.5 rounded-full hover:border-[#FFD43B] transition-colors"
+              className="bg-[#F3EFE6] border border-stone-300 text-zinc-900 text-sm font-semibold px-5 py-2.5 rounded-full hover:bg-stone-200/70 transition-colors"
             >
               Storefront
             </Link>
@@ -752,26 +1113,26 @@ export default function SuperAdminPage() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#1C2029] text-white tracking-[0.015em] antialiased">
+    <div className="min-h-screen flex flex-col bg-[#FAF7F2] text-zinc-900 tracking-[0.01em] antialiased">
       {/* Sticky Top Header */}
-      <header className="sticky top-0 z-40 bg-[#242934]/95 backdrop-blur-md border-b border-white/15 shadow-md">
+      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-stone-200/90 shadow-xs">
         <div className="max-w-7xl mx-auto px-4 h-16 flex items-center justify-between gap-3">
           <Link href="/" className="flex items-center gap-2.5 min-w-0">
             <img
               src="/logo.png?v=3"
               alt="The SP Food"
-              className="w-11 h-11 rounded-full object-cover border-2 border-[#FFD43B] shrink-0"
+              className="w-11 h-11 rounded-full object-cover border-2 border-[#D94E1F] shrink-0"
             />
             <div className="min-w-0 leading-tight">
               <div className="flex items-center gap-1.5">
-                <span className="font-bold text-base sm:text-lg text-[#FFD43B] truncate">
+                <span className="font-extrabold text-base sm:text-lg text-zinc-900 truncate">
                   The SP Food
                 </span>
-                <span className="text-[10px] font-bold uppercase tracking-wider bg-[#FF6B2B] text-white px-2 py-0.5 rounded-full shrink-0">
+                <span className="text-[10px] font-extrabold uppercase tracking-wider bg-[#D94E1F] text-white px-2 py-0.5 rounded-full shrink-0">
                   Super Admin
                 </span>
               </div>
-              <p className="text-[11px] font-medium text-slate-100 truncate">
+              <p className="text-[11px] font-medium text-zinc-600 truncate">
                 Faisalabad Operations, Partner Approvals &amp; Delay Monitor
               </p>
             </div>
@@ -781,36 +1142,48 @@ export default function SuperAdminPage() {
             <button
               type="button"
               onClick={fetchDashboardData}
-              className="flex items-center gap-1.5 bg-[#2E3442] hover:bg-white/15 border border-white/20 text-xs font-bold text-white px-3 py-2 rounded-full transition-colors cursor-pointer"
+              className="flex items-center gap-1.5 bg-[#F3EFE6] hover:bg-stone-200/80 border border-stone-300 text-xs font-bold text-zinc-800 px-3 py-2 rounded-full transition-colors cursor-pointer"
             >
-              <RefreshCw className="w-3.5 h-3.5 text-[#FFD43B]" />
+              <RefreshCw className="w-3.5 h-3.5 text-[#D94E1F]" />
               <span className="hidden sm:inline">Refresh</span>
             </button>
             <Link
-              href="/owner"
-              className="flex items-center gap-1.5 bg-[#2E3442] hover:bg-white/15 border border-white/20 text-xs font-bold text-white px-3 py-2 rounded-full transition-colors"
+              href="/super-admin/complaints"
+              className="flex items-center gap-1.5 bg-[#F3EFE6] hover:bg-stone-200/80 border border-stone-300 text-xs font-bold text-zinc-800 px-3 py-2 rounded-full transition-colors"
             >
-              <ChefHat className="w-3.5 h-3.5 text-[#FF8A50]" />
+              <AlertTriangle className="w-3.5 h-3.5 text-amber-700" />
+              <span className="hidden md:inline">Complaints</span>
+              {openComplaintsCount > 0 && (
+                <span className="bg-rose-600 text-white text-[10px] font-extrabold px-1.5 py-0.5 rounded-full leading-none">
+                  {openComplaintsCount}
+                </span>
+              )}
+            </Link>
+            <Link
+              href="/owner"
+              className="flex items-center gap-1.5 bg-[#F3EFE6] hover:bg-stone-200/80 border border-stone-300 text-xs font-bold text-zinc-800 px-3 py-2 rounded-full transition-colors"
+            >
+              <ChefHat className="w-3.5 h-3.5 text-[#D94E1F]" />
               <span className="hidden md:inline">Kitchen</span>
             </Link>
             <Link
               href="/rider"
-              className="flex items-center gap-1.5 bg-[#2E3442] hover:bg-white/15 border border-white/20 text-xs font-bold text-white px-3 py-2 rounded-full transition-colors"
+              className="flex items-center gap-1.5 bg-[#F3EFE6] hover:bg-stone-200/80 border border-stone-300 text-xs font-bold text-zinc-800 px-3 py-2 rounded-full transition-colors"
             >
-              <Bike className="w-3.5 h-3.5 text-[#FFD43B]" />
+              <Bike className="w-3.5 h-3.5 text-sky-700" />
               <span className="hidden md:inline">Riders</span>
             </Link>
             <Link
               href="/"
-              className="hidden lg:flex items-center gap-1.5 bg-[#2E3442] hover:bg-white/15 border border-white/20 text-xs font-bold text-white px-3 py-2 rounded-full transition-colors"
+              className="hidden lg:flex items-center gap-1.5 bg-[#F3EFE6] hover:bg-stone-200/80 border border-stone-300 text-xs font-bold text-zinc-800 px-3 py-2 rounded-full transition-colors"
             >
-              <Flame className="w-3.5 h-3.5 text-[#FF8A50]" />
+              <Flame className="w-3.5 h-3.5 text-[#D94E1F]" />
               Storefront
             </Link>
             <button
               type="button"
               onClick={handleSignOut}
-              className="bg-[#2E3442] hover:bg-red-500/20 border border-white/20 text-slate-100 hover:text-red-300 p-2 rounded-full transition-colors cursor-pointer"
+              className="bg-[#F3EFE6] hover:bg-rose-50 border border-stone-300 hover:border-rose-300 text-zinc-700 hover:text-rose-700 p-2 rounded-full transition-colors cursor-pointer"
               title="Sign Out"
             >
               <LogOut className="w-4 h-4" />
@@ -823,19 +1196,19 @@ export default function SuperAdminPage() {
         {/* Global Command Search Bar */}
         <section className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
           <div className="relative flex-1">
-            <Search className="w-4 h-4 text-[#FFD43B] absolute left-4 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-[#D94E1F] absolute left-4 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search partner applications, restaurants, customer, rider, phone (0300...), area, or order #ID..."
-              className="w-full bg-[#242934] border border-white/20 focus:border-[#FFD43B] rounded-2xl pl-11 pr-10 py-3 text-sm text-white placeholder:text-slate-300 outline-none transition-colors"
+              placeholder="Search restaurants, owner name, email, phone (0300...), zone, rider, or order #ID..."
+              className="w-full bg-white border border-stone-300 focus:border-[#D94E1F] rounded-2xl pl-11 pr-10 py-3 text-sm text-zinc-900 placeholder:text-zinc-400 outline-none shadow-2xs transition-colors"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery("")}
-                className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-300 hover:text-white"
+                className="absolute right-3.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-800 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -845,7 +1218,7 @@ export default function SuperAdminPage() {
           <button
             type="button"
             onClick={openCreateDrawer}
-            className="inline-flex items-center justify-center gap-2 bg-[#FF6B2B] hover:bg-[#ff5714] text-white text-xs sm:text-sm font-extrabold px-5 py-3 rounded-2xl shadow-lg shadow-[#FF6B2B]/25 shrink-0 transition-colors cursor-pointer"
+            className="inline-flex items-center justify-center gap-2 bg-[#D94E1F] hover:bg-[#BD3F14] text-white text-xs sm:text-sm font-extrabold px-5 py-3 rounded-2xl shadow-sm shrink-0 transition-colors cursor-pointer"
           >
             <Plus className="w-4 h-4" />
             Add Restaurant
@@ -854,56 +1227,59 @@ export default function SuperAdminPage() {
 
         {/* KPI Summary Strip */}
         <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="bg-[#242934] border border-white/15 rounded-2xl p-4 shadow-md">
-            <p className="text-xs font-semibold text-slate-200">
+          <div className="bg-white border border-stone-200/90 rounded-2xl p-4 shadow-2xs">
+            <p className="text-xs font-semibold text-zinc-600">
               Delivered Revenue
             </p>
-            <p className="text-2xl font-extrabold text-emerald-300 mt-1">
+            <p className="text-2xl font-extrabold text-emerald-700 mt-1">
               Rs. {totalRevenue.toLocaleString()}
             </p>
           </div>
-          <div className="bg-[#242934] border border-white/15 rounded-2xl p-4 shadow-md">
-            <p className="text-xs font-semibold text-slate-200">
-              Active Orders
-            </p>
-            <p className="text-2xl font-extrabold text-white mt-1">
+          <div className="bg-white border border-stone-200/90 rounded-2xl p-4 shadow-2xs">
+            <p className="text-xs font-semibold text-zinc-600">Active Orders</p>
+            <p className="text-2xl font-extrabold text-zinc-900 mt-1">
               {activeOrders.length}
             </p>
           </div>
           <div
-            className={`bg-[#242934] border rounded-2xl p-4 shadow-md ${
-              delayedOrders.length > 0 ? "border-red-400/60" : "border-white/15"
+            className={`bg-white border rounded-2xl p-4 shadow-2xs ${
+              delayedOrders.length > 0
+                ? "border-rose-300 bg-rose-50/30"
+                : "border-stone-200/90"
             }`}
           >
-            <p className="text-xs font-bold text-red-300">
+            <p className="text-xs font-bold text-rose-700">
               Delayed (&gt;{DELAY_THRESHOLD_MINS}m)
             </p>
-            <p className="text-2xl font-extrabold text-red-300 mt-1">
+            <p className="text-2xl font-extrabold text-rose-700 mt-1">
               {delayedOrders.length}
             </p>
           </div>
-          <div className="bg-[#242934] border border-white/15 rounded-2xl p-4 shadow-md">
-            <p className="text-xs font-semibold text-slate-200">
+          <div className="bg-white border border-stone-200/90 rounded-2xl p-4 shadow-2xs">
+            <p className="text-xs font-semibold text-zinc-600">
               Pending Partner Apps
             </p>
-            <p className="text-2xl font-extrabold text-[#FFD43B] mt-1">
+            <p className="text-2xl font-extrabold text-[#D94E1F] mt-1">
               {pendingRequests.length}
             </p>
           </div>
         </section>
 
         {/* PARTNER KITCHEN APPLICATIONS (partner_requests) */}
-        <section className="bg-[#242934] border border-[#FFD43B]/35 rounded-2xl overflow-hidden shadow-xl">
-          <div className="px-5 py-4 border-b border-white/15 flex flex-wrap items-center justify-between gap-3">
+        <section className="bg-white border border-stone-200/90 rounded-2xl overflow-hidden shadow-2xs">
+          <div className="px-5 py-4 border-b border-stone-200 bg-[#F3EFE6]/60 flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 className="text-base font-bold text-[#FFD43B] flex items-center gap-2">
-                <UserCheck className="w-4 h-4 text-[#FFD43B]" />
+              <h2 className="text-base font-bold text-zinc-900 flex items-center gap-2">
+                <UserCheck className="w-4 h-4 text-[#D94E1F]" />
                 Kitchen Partner Applications ({filteredRequests.length})
               </h2>
-              <p className="text-xs text-slate-200 mt-0.5">
+              <p className="text-xs text-zinc-600 mt-0.5">
                 Review incoming applications from{" "}
-                <code className="text-[#FFD43B]">/partner</code> and click{" "}
-                <strong className="text-white">
+                <code className="text-zinc-900 font-semibold bg-stone-200/70 px-1.5 py-0.5 rounded">
+                  /partner
+                </code>{" "}
+                and click{" "}
+                <strong className="text-zinc-900">
                   Approve &amp; Promote to Owner
                 </strong>{" "}
                 to publish the restaurant and grant Owner studio access.
@@ -911,7 +1287,7 @@ export default function SuperAdminPage() {
             </div>
             <Link
               href="/partner"
-              className="text-xs font-bold bg-[#2E3442] hover:bg-white/15 border border-white/20 text-white px-3.5 py-2 rounded-full transition-colors"
+              className="text-xs font-bold bg-white hover:bg-stone-100 border border-stone-300 text-zinc-900 px-3.5 py-2 rounded-full transition-colors"
             >
               Open Partner Form
             </Link>
@@ -921,8 +1297,8 @@ export default function SuperAdminPage() {
             <div
               className={`mx-5 mt-4 px-4 py-3 rounded-xl text-xs font-bold border ${
                 partnerNotice.type === "success"
-                  ? "bg-emerald-500/15 border-emerald-400/40 text-emerald-200"
-                  : "bg-red-500/15 border-red-400/40 text-red-200"
+                  ? "bg-emerald-50 border-emerald-300 text-emerald-900"
+                  : "bg-rose-50 border-rose-300 text-rose-900"
               }`}
             >
               {partnerNotice.text}
@@ -931,7 +1307,7 @@ export default function SuperAdminPage() {
 
           <div className="p-5">
             {filteredRequests.length === 0 ? (
-              <div className="bg-[#2E3442] border border-white/15 rounded-xl p-6 text-center text-xs text-slate-200">
+              <div className="bg-[#FAF7F2] border border-stone-200 rounded-xl p-6 text-center text-xs font-medium text-zinc-600">
                 No kitchen partner applications found.
               </div>
             ) : (
@@ -940,71 +1316,71 @@ export default function SuperAdminPage() {
                   const isBusy = processingReqId === req.id;
                   const statusStyle =
                     req.status === "approved"
-                      ? "bg-emerald-500/20 text-emerald-200 border-emerald-400/40"
+                      ? "bg-emerald-100 text-emerald-900 border-emerald-300"
                       : req.status === "rejected"
-                      ? "bg-red-500/20 text-red-200 border-red-400/40"
-                      : "bg-[#FFD43B]/20 text-[#FFD43B] border-[#FFD43B]/40";
+                      ? "bg-rose-100 text-rose-900 border-rose-300"
+                      : "bg-amber-100 text-amber-900 border-amber-300";
 
                   return (
                     <div
                       key={req.id}
-                      className="bg-[#2E3442] border border-white/15 rounded-2xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+                      className="bg-[#FAF7F2] border border-stone-200 rounded-2xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
                     >
                       <div className="flex items-start gap-3.5 min-w-0">
                         {req.image_url ? (
                           <img
                             src={req.image_url}
                             alt={req.restaurant_name}
-                            className="w-16 h-16 rounded-xl object-cover border border-white/20 shrink-0"
+                            className="w-16 h-16 rounded-xl object-cover border border-stone-300 shrink-0"
                           />
                         ) : (
-                          <div className="w-16 h-16 rounded-xl bg-[#1C2029] border border-white/15 flex items-center justify-center text-[#FFD43B] shrink-0">
+                          <div className="w-16 h-16 rounded-xl bg-white border border-stone-200 flex items-center justify-center text-[#D94E1F] shrink-0">
                             <Store className="w-6 h-6" />
                           </div>
                         )}
 
                         <div className="space-y-1.5 min-w-0">
                           <div className="flex flex-wrap items-center gap-2">
-                            <h3 className="font-extrabold text-base text-white">
+                            <h3 className="font-extrabold text-base text-zinc-900">
                               {req.restaurant_name}
                             </h3>
                             <span
-                              className={`text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full border ${statusStyle}`}
+                              className={`text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full border ${statusStyle}`}
                             >
                               {req.status}
                             </span>
-                            <span className="text-xs font-semibold text-[#FFD43B]">
+                            <span className="text-xs font-semibold text-zinc-700">
                               {req.area}, Faisalabad • {req.cuisine}
                             </span>
                             {req.discount_percent > 0 && (
-                              <span className="text-[11px] font-bold bg-[#FF6B2B] text-white px-2 py-0.5 rounded-full">
+                              <span className="text-[11px] font-extrabold bg-[#D94E1F] text-white px-2 py-0.5 rounded-full">
                                 {req.discount_percent}% OFF
                               </span>
                             )}
                           </div>
 
-                          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-100">
+                          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-zinc-700">
                             <span>
                               Owner:{" "}
-                              <strong className="text-white">
+                              <strong className="text-zinc-900">
                                 {req.owner_name}
                               </strong>
                             </span>
                             <span className="inline-flex items-center gap-1">
-                              <Mail className="w-3.5 h-3.5 text-[#FFD43B]" />
+                              <Mail className="w-3.5 h-3.5 text-[#D94E1F]" />
                               {req.owner_email}
                             </span>
                             <span className="inline-flex items-center gap-1">
-                              <Phone className="w-3.5 h-3.5 text-[#FF8A50]" />
+                              <Phone className="w-3.5 h-3.5 text-emerald-700" />
                               {req.owner_phone}
                             </span>
                             <span>Prep: {req.delivery_time}</span>
                           </div>
 
                           {(req.deal_banner || req.description) && (
-                            <p className="text-xs text-slate-200 line-clamp-2">
+                            <p className="text-xs text-zinc-600 line-clamp-2">
                               {req.deal_banner && (
-                                <strong className="text-[#FFD43B] mr-2">
+                                <strong className="text-[#D94E1F] mr-2">
                                   Deal: {req.deal_banner}
                                 </strong>
                               )}
@@ -1020,7 +1396,7 @@ export default function SuperAdminPage() {
                             type="button"
                             disabled={isBusy}
                             onClick={() => handleApproveAndPromote(req)}
-                            className="inline-flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-extrabold px-4 py-2.5 rounded-xl shadow-md transition-colors cursor-pointer"
+                            className="inline-flex items-center gap-1.5 bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white text-xs font-extrabold px-4 py-2.5 rounded-xl transition-colors cursor-pointer"
                           >
                             <CheckCircle2 className="w-4 h-4" />
                             {isBusy
@@ -1034,7 +1410,7 @@ export default function SuperAdminPage() {
                             type="button"
                             disabled={isBusy}
                             onClick={() => handleRejectRequest(req.id)}
-                            className="inline-flex items-center gap-1 bg-[#1C2029] hover:bg-red-500/20 border border-white/20 text-red-200 text-xs font-bold px-3.5 py-2.5 rounded-xl transition-colors cursor-pointer"
+                            className="inline-flex items-center gap-1 bg-white hover:bg-rose-50 border border-stone-300 hover:border-rose-300 text-rose-700 text-xs font-bold px-3.5 py-2.5 rounded-xl transition-colors cursor-pointer"
                           >
                             Reject
                           </button>
@@ -1044,7 +1420,7 @@ export default function SuperAdminPage() {
                           type="button"
                           disabled={isBusy}
                           onClick={() => handleDeleteRequest(req.id)}
-                          className="inline-flex items-center justify-center bg-[#1C2029] hover:bg-red-500/20 border border-white/20 text-slate-200 hover:text-red-300 p-2.5 rounded-xl transition-colors cursor-pointer"
+                          className="inline-flex items-center justify-center bg-white hover:bg-rose-50 border border-stone-300 hover:border-rose-300 text-zinc-600 hover:text-rose-700 p-2.5 rounded-xl transition-colors cursor-pointer"
                           title="Delete Application"
                         >
                           <Trash2 className="w-4 h-4" />
@@ -1060,9 +1436,9 @@ export default function SuperAdminPage() {
 
         {/* Delayed Orders Action Alert */}
         {delayedOrders.length > 0 && (
-          <section className="bg-red-500/15 border border-red-400/50 rounded-2xl p-5 space-y-4">
-            <div className="flex items-center gap-2 text-red-200 font-bold text-sm">
-              <AlertTriangle className="w-5 h-5 shrink-0 text-red-300" />
+          <section className="bg-rose-50 border border-rose-300 rounded-2xl p-5 space-y-4">
+            <div className="flex items-center gap-2 text-rose-900 font-extrabold text-sm">
+              <AlertTriangle className="w-5 h-5 shrink-0 text-rose-700" />
               <span>
                 Action Needed: {delayedOrders.length} Order(s) Delayed Over{" "}
                 {DELAY_THRESHOLD_MINS} Minutes
@@ -1076,21 +1452,23 @@ export default function SuperAdminPage() {
                   <div
                     key={dOrder.id}
                     onClick={() => setSelectedOrder(dOrder)}
-                    className="cursor-pointer bg-[#242934] border border-red-400/40 hover:border-[#FFD43B] rounded-xl p-4 space-y-3 transition-colors"
+                    className="cursor-pointer bg-white border border-rose-200 hover:border-[#D94E1F] rounded-xl p-4 space-y-3 transition-colors"
                   >
                     <div className="flex items-center justify-between text-xs">
-                      <span className="font-bold text-white">
+                      <span className="font-bold text-zinc-900">
                         {dOrder.restaurants?.name} • #{dOrder.id.slice(0, 6)}
                       </span>
-                      <span className="bg-red-500/25 text-red-200 font-bold px-2.5 py-0.5 rounded-full">
+                      <span className="bg-rose-100 text-rose-900 font-bold px-2.5 py-0.5 rounded-full">
                         {mins}m elapsed ({dOrder.status.replace("_", " ")})
                       </span>
                     </div>
 
-                    <p className="text-xs text-slate-100">
+                    <p className="text-xs text-zinc-700">
                       Customer:{" "}
-                      <strong>{dOrder.customer_name || "Guest"}</strong> (
-                      {dOrder.customer_phone || "No phone"}) •{" "}
+                      <strong className="text-zinc-900">
+                        {dOrder.customer_name || "Guest"}
+                      </strong>{" "}
+                      ({dOrder.customer_phone || "No phone"}) •{" "}
                       {dOrder.delivery_area || dOrder.delivery_address}
                     </p>
 
@@ -1101,16 +1479,16 @@ export default function SuperAdminPage() {
                       {dOrder.customer_phone && (
                         <a
                           href={`tel:${dOrder.customer_phone}`}
-                          className="inline-flex items-center gap-1.5 bg-[#2E3442] hover:bg-white/15 border border-white/20 text-xs font-semibold text-white px-3 py-1.5 rounded-lg"
+                          className="inline-flex items-center gap-1.5 bg-[#F3EFE6] hover:bg-stone-200/80 border border-stone-300 text-xs font-bold text-zinc-900 px-3 py-1.5 rounded-lg"
                         >
-                          <Phone className="w-3.5 h-3.5 text-[#FF8A50]" />
+                          <Phone className="w-3.5 h-3.5 text-[#D94E1F]" />
                           Call Customer
                         </a>
                       )}
                       {dOrder.rider_phone && (
                         <a
                           href={`tel:${dOrder.rider_phone}`}
-                          className="inline-flex items-center gap-1.5 bg-[#2E3442] hover:bg-white/15 border border-white/20 text-xs font-semibold text-sky-300 px-3 py-1.5 rounded-lg"
+                          className="inline-flex items-center gap-1.5 bg-[#F3EFE6] hover:bg-stone-200/80 border border-stone-300 text-xs font-bold text-sky-800 px-3 py-1.5 rounded-lg"
                         >
                           <Bike className="w-3.5 h-3.5" />
                           Call Rider
@@ -1120,16 +1498,16 @@ export default function SuperAdminPage() {
                         <button
                           type="button"
                           onClick={() => handleGrantApologyPoints(dOrder)}
-                          className="inline-flex items-center gap-1.5 bg-[#FFD43B]/20 hover:bg-[#FFD43B]/30 border border-[#FFD43B]/40 text-xs font-bold text-[#FFD43B] px-3 py-1.5 rounded-lg"
+                          className="inline-flex items-center gap-1.5 bg-amber-100 hover:bg-amber-200/80 border border-amber-300 text-xs font-extrabold text-amber-950 px-3 py-1.5 rounded-lg cursor-pointer"
                         >
                           {rewardedOrderId === dOrder.id ? (
                             <>
-                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-300" />
+                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700" />
                               +50 Pts Sent
                             </>
                           ) : (
                             <>
-                              <Coins className="w-3.5 h-3.5" />
+                              <Coins className="w-3.5 h-3.5 text-amber-800" />
                               +50 Apology Pts
                             </>
                           )}
@@ -1144,66 +1522,105 @@ export default function SuperAdminPage() {
         )}
 
         {/* RESTAURANTS DIRECTORY */}
-        <section className="bg-[#242934] border border-white/15 rounded-2xl overflow-hidden shadow-xl">
-          <div className="px-5 py-4 border-b border-white/15 flex flex-wrap items-center justify-between gap-3">
+        <section className="bg-white border border-stone-200/90 rounded-2xl overflow-hidden shadow-2xs">
+          <div className="px-5 py-4 border-b border-stone-200 bg-[#F3EFE6]/60 flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 className="text-base font-bold text-white flex items-center gap-2">
-                <Store className="w-4 h-4 text-[#FFD43B]" />
+              <h2 className="text-base font-bold text-zinc-900 flex items-center gap-2">
+                <Store className="w-4 h-4 text-[#D94E1F]" />
                 Partner Restaurants ({enrichedRestaurants.length})
               </h2>
-              <p className="text-xs text-slate-200 mt-0.5">
-                Click any restaurant row to edit its profile, upload photos, or
-                filter orders.
+              <p className="text-xs text-zinc-600 mt-0.5">
+                Inspect owner email, phone, and address, toggle Open/Closed
+                status, or archive/restore restaurants.
               </p>
             </div>
 
-            {selectedRestaurantId !== "all" && (
-              <button
-                type="button"
-                onClick={() => setSelectedRestaurantId("all")}
-                className="text-xs font-bold text-[#FFD43B] hover:underline"
-              >
-                Show All Restaurants
-              </button>
-            )}
+            <div className="flex flex-wrap items-center gap-2">
+              {archivedCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setShowArchived((prev) => !prev)}
+                  className={`inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-full border transition-colors cursor-pointer ${
+                    showArchived
+                      ? "bg-zinc-900 text-white border-zinc-900"
+                      : "bg-white hover:bg-stone-100 text-zinc-800 border-stone-300"
+                  }`}
+                >
+                  <Archive className="w-3.5 h-3.5" />
+                  {showArchived
+                    ? `Hide Archived (${archivedCount})`
+                    : `Show Archived (${archivedCount})`}
+                </button>
+              )}
+
+              {selectedRestaurantId !== "all" && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedRestaurantId("all")}
+                  className="text-xs font-bold text-[#D94E1F] hover:underline cursor-pointer"
+                >
+                  Show All Restaurants
+                </button>
+              )}
+            </div>
           </div>
+
+          {restaurantNotice && (
+            <div
+              className={`mx-5 mt-4 px-4 py-3 rounded-xl text-xs font-bold border ${
+                restaurantNotice.type === "success"
+                  ? "bg-emerald-50 border-emerald-300 text-emerald-900"
+                  : "bg-rose-50 border-rose-300 text-rose-900"
+              }`}
+            >
+              {restaurantNotice.text}
+            </div>
+          )}
 
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="bg-[#2E3442] border-b border-white/15 text-slate-200 uppercase tracking-wider text-[11px]">
+                <tr className="bg-[#F3EFE6] border-b border-stone-200 text-zinc-700 uppercase tracking-wider text-[11px]">
                   <th className="py-3 px-5">Restaurant</th>
-                  <th className="py-3 px-4">Faisalabad Zone</th>
+                  <th className="py-3 px-4">Owner &amp; Login Contact</th>
+                  <th className="py-3 px-4">Location &amp; Address</th>
                   <th className="py-3 px-4">Delivery / Offer</th>
-                  <th className="py-3 px-4">Orders</th>
-                  <th className="py-3 px-4">Status</th>
-                  <th className="py-3 px-4 text-right">Delivered Revenue</th>
-                  <th className="py-3 px-5 text-right">Action</th>
+                  <th className="py-3 px-4">Store &amp; SLA</th>
+                  <th className="py-3 px-4 text-right">Revenue</th>
+                  <th className="py-3 px-5 text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-white/10">
+              <tbody className="divide-y divide-stone-200/80">
                 {enrichedRestaurants.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="py-8 text-center text-slate-200">
+                    <td
+                      colSpan={7}
+                      className="py-8 text-center text-zinc-600 font-medium"
+                    >
                       No restaurants match &ldquo;{searchQuery}&rdquo;.
                     </td>
                   </tr>
                 ) : (
                   enrichedRestaurants.map((rest) => {
                     const isSelected = selectedRestaurantId === rest.id;
+                    const isBusy = restaurantActionId === rest.id;
+                    const { ownerProfile } = rest;
+
                     return (
                       <tr
                         key={rest.id}
                         onClick={() => openEditDrawer(rest)}
                         className={`cursor-pointer transition-colors ${
-                          isSelected
-                            ? "bg-[#FF6B2B]/15"
-                            : "hover:bg-white/[0.04]"
+                          rest.isArchivedEffective
+                            ? "bg-stone-100/80 opacity-80"
+                            : isSelected
+                            ? "bg-orange-50/80"
+                            : "hover:bg-[#FAF7F2]"
                         }`}
                       >
                         <td className="py-3.5 px-5">
                           <div className="flex items-center gap-3">
-                            <div className="w-10 h-10 rounded-xl bg-[#1C2029] border border-white/15 overflow-hidden shrink-0">
+                            <div className="w-10 h-10 rounded-xl bg-[#F3EFE6] border border-stone-200 overflow-hidden shrink-0">
                               {rest.image_url ? (
                                 <img
                                   src={rest.image_url}
@@ -1211,72 +1628,196 @@ export default function SuperAdminPage() {
                                   className="w-full h-full object-cover"
                                 />
                               ) : (
-                                <div className="w-full h-full flex items-center justify-center text-[#FFD43B]">
+                                <div className="w-full h-full flex items-center justify-center text-[#D94E1F]">
                                   <Store className="w-4 h-4" />
                                 </div>
                               )}
                             </div>
                             <div>
-                              <p className="font-bold text-white text-sm">
+                              <p className="font-bold text-zinc-900 text-sm">
                                 {rest.name}
                               </p>
-                              <p className="text-[11px] text-slate-200">
-                                {rest.cuisine}
+                              <p className="text-[11px] text-zinc-600">
+                                {rest.cuisine} • {rest.totalOrders} orders
                               </p>
                             </div>
                           </div>
                         </td>
 
-                        <td className="py-3.5 px-4 text-slate-100 font-medium">
-                          <span className="inline-flex items-center gap-1">
-                            <MapPin className="w-3.5 h-3.5 text-[#FF8A50]" />
-                            {rest.area}
-                          </span>
+                        <td
+                          className="py-3.5 px-4"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <div className="space-y-0.5">
+                            <p className="font-bold text-zinc-900 flex items-center gap-1">
+                              <User className="w-3.5 h-3.5 text-[#D94E1F] shrink-0" />
+                              <span>{ownerProfile.ownerName}</span>
+                            </p>
+                            {ownerProfile.ownerEmail ? (
+                              <p className="text-[11px] text-zinc-700 flex items-center gap-1">
+                                <Mail className="w-3 h-3 text-zinc-500 shrink-0" />
+                                <span className="truncate max-w-[180px]">
+                                  {ownerProfile.ownerEmail}
+                                </span>
+                              </p>
+                            ) : (
+                              <p className="text-[11px] text-zinc-400 italic">
+                                No email on file
+                              </p>
+                            )}
+                            {ownerProfile.ownerPhone && (
+                              <a
+                                href={`tel:${ownerProfile.ownerPhone}`}
+                                className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 hover:underline"
+                              >
+                                <Phone className="w-3 h-3 shrink-0" />
+                                {ownerProfile.ownerPhone}
+                              </a>
+                            )}
+                          </div>
+                        </td>
+
+                        <td className="py-3.5 px-4 text-zinc-800">
+                          <p className="font-semibold inline-flex items-center gap-1">
+                            <MapPin className="w-3.5 h-3.5 text-[#D94E1F] shrink-0" />
+                            <span>{rest.area}</span>
+                          </p>
+                          {ownerProfile.streetAddress ? (
+                            <p className="text-[11px] text-zinc-600 line-clamp-1 max-w-[190px] mt-0.5">
+                              {ownerProfile.streetAddress}
+                            </p>
+                          ) : (
+                            <p className="text-[11px] text-zinc-400 italic mt-0.5">
+                              Click Edit to add address
+                            </p>
+                          )}
                         </td>
 
                         <td className="py-3.5 px-4">
-                          <div className="flex items-center gap-2">
-                            <span className="text-slate-100">
+                          <div className="flex flex-col items-start gap-1">
+                            <span className="text-zinc-800 font-medium">
                               {rest.delivery_time}
                             </span>
                             {rest.discount_percent > 0 && (
-                              <span className="bg-[#FF6B2B] text-white font-bold px-2 py-0.5 rounded-full text-[10px]">
+                              <span className="bg-[#D94E1F] text-white font-extrabold px-2 py-0.5 rounded-full text-[10px]">
                                 {rest.discount_percent}% OFF
                               </span>
                             )}
                           </div>
                         </td>
 
-                        <td className="py-3.5 px-4 font-semibold text-white">
-                          {rest.totalOrders} total
-                          {rest.activeCount > 0 && (
-                            <span className="ml-1.5 text-[11px] text-sky-300">
-                              ({rest.activeCount} live)
-                            </span>
-                          )}
-                        </td>
-
                         <td className="py-3.5 px-4">
-                          {rest.delayedCount > 0 ? (
-                            <span className="bg-red-500/20 text-red-200 border border-red-400/40 font-bold px-2.5 py-0.5 rounded-full text-[10px]">
-                              {rest.delayedCount} Delayed
-                            </span>
-                          ) : (
-                            <span className="bg-emerald-500/20 text-emerald-200 border border-emerald-400/40 font-semibold px-2.5 py-0.5 rounded-full text-[10px]">
-                              On Time
-                            </span>
-                          )}
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {rest.isArchivedEffective ? (
+                              <span className="bg-stone-200 text-stone-800 border border-stone-300 font-bold px-2.5 py-0.5 rounded-full text-[10px]">
+                                Archived
+                              </span>
+                            ) : rest.isOpenEffective ? (
+                              <span className="bg-emerald-100 text-emerald-900 border border-emerald-300 font-bold px-2.5 py-0.5 rounded-full text-[10px]">
+                                Open
+                              </span>
+                            ) : (
+                              <span className="bg-zinc-200 text-zinc-800 border border-zinc-300 font-bold px-2.5 py-0.5 rounded-full text-[10px]">
+                                Closed
+                              </span>
+                            )}
+
+                            {!rest.isArchivedEffective &&
+                              (rest.delayedCount > 0 ? (
+                                <span className="bg-rose-100 text-rose-900 border border-rose-300 font-bold px-2.5 py-0.5 rounded-full text-[10px]">
+                                  {rest.delayedCount} Delayed
+                                </span>
+                              ) : (
+                                <span className="bg-sky-50 text-sky-900 border border-sky-200 font-semibold px-2.5 py-0.5 rounded-full text-[10px]">
+                                  On Time
+                                </span>
+                              ))}
+                          </div>
                         </td>
 
-                        <td className="py-3.5 px-4 text-right font-extrabold text-emerald-300 text-sm">
+                        <td className="py-3.5 px-4 text-right font-extrabold text-emerald-700 text-sm">
                           Rs. {rest.revenue.toLocaleString()}
                         </td>
 
-                        <td className="py-3.5 px-5 text-right">
-                          <span className="inline-flex items-center gap-1 text-xs font-bold text-[#FFD43B] hover:text-white">
-                            Manage
-                            <ChevronRight className="w-4 h-4" />
-                          </span>
+                        <td
+                          className="py-3.5 px-5 text-right"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <div className="inline-flex items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openEditDrawer(rest);
+                              }}
+                              className="inline-flex items-center gap-1 bg-white hover:bg-[#F3EFE6] border border-stone-300 text-zinc-900 font-bold px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer"
+                              title="View Profile & Edit Restaurant"
+                            >
+                              <Pencil className="w-3.5 h-3.5 text-[#D94E1F]" />
+                              <span>Edit</span>
+                            </button>
+
+                            {rest.isArchivedEffective ? (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={(e) =>
+                                  handleRestoreRestaurant(rest, e)
+                                }
+                                className="inline-flex items-center gap-1 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 text-emerald-950 font-bold px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+                                title="Restore Archived Restaurant"
+                              >
+                                <RotateCcw className="w-3.5 h-3.5" />
+                                <span>Restore</span>
+                              </button>
+                            ) : (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={(e) =>
+                                    handleToggleRestaurantOpen(rest, e)
+                                  }
+                                  className={`inline-flex items-center gap-1 border font-bold px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer disabled:opacity-50 ${
+                                    rest.isOpenEffective
+                                      ? "bg-amber-50 hover:bg-amber-100 border-amber-300 text-amber-950"
+                                      : "bg-emerald-50 hover:bg-emerald-100 border-emerald-300 text-emerald-950"
+                                  }`}
+                                  title={
+                                    rest.isOpenEffective
+                                      ? "Close Restaurant"
+                                      : "Reopen Restaurant"
+                                  }
+                                >
+                                  <Power className="w-3.5 h-3.5" />
+                                  <span>
+                                    {rest.isOpenEffective ? "Close" : "Open"}
+                                  </span>
+                                </button>
+
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={(e) =>
+                                    handleDeleteOrArchiveRestaurant(
+                                      rest,
+                                      rest.totalOrders,
+                                      e
+                                    )
+                                  }
+                                  className="inline-flex items-center justify-center bg-white hover:bg-rose-50 border border-stone-300 hover:border-rose-300 text-zinc-600 hover:text-rose-700 p-1.5 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+                                  title={
+                                    rest.totalOrders > 0
+                                      ? "Archive Restaurant (has order history)"
+                                      : "Delete Restaurant"
+                                  }
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     );
@@ -1288,31 +1829,35 @@ export default function SuperAdminPage() {
         </section>
 
         {/* CUSTOMER ORDER RECORDS TABLE */}
-        <section className="bg-[#242934] border border-white/15 rounded-2xl overflow-hidden shadow-xl">
-          <div className="px-5 py-4 border-b border-white/15 flex flex-wrap items-center justify-between gap-3">
+        <section className="bg-white border border-stone-200/90 rounded-2xl overflow-hidden shadow-2xs">
+          <div className="px-5 py-4 border-b border-stone-200 bg-[#F3EFE6]/60 flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 className="text-base font-bold text-white">
+              <h2 className="text-base font-bold text-zinc-900">
                 Customer Order Records ({filteredOrders.length})
               </h2>
-              <p className="text-xs text-slate-200 mt-0.5">
+              <p className="text-xs text-zinc-600 mt-0.5">
                 Click any order row to inspect full items, rider details, and
                 status controls.
               </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <div className="flex items-center gap-1.5 bg-[#2E3442] border border-white/20 rounded-xl px-3 py-1.5 text-xs">
-                <SlidersHorizontal className="w-3.5 h-3.5 text-[#FFD43B]" />
+              <div className="flex items-center gap-1.5 bg-white border border-stone-300 rounded-xl px-3 py-1.5 text-xs">
+                <SlidersHorizontal className="w-3.5 h-3.5 text-[#D94E1F]" />
                 <select
                   value={selectedRestaurantId}
                   onChange={(e) => setSelectedRestaurantId(e.target.value)}
-                  className="bg-transparent text-white outline-none cursor-pointer"
+                  className="[color-scheme:light] bg-white text-zinc-900 font-semibold outline-none cursor-pointer"
                 >
-                  <option value="all" className="bg-[#242934]">
+                  <option value="all" className="bg-white text-zinc-900">
                     All Restaurants
                   </option>
                   {restaurants.map((r) => (
-                    <option key={r.id} value={r.id} className="bg-[#242934]">
+                    <option
+                      key={r.id}
+                      value={r.id}
+                      className="bg-white text-zinc-900"
+                    >
                       {r.name}
                     </option>
                   ))}
@@ -1322,30 +1867,30 @@ export default function SuperAdminPage() {
               <select
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
-                className="bg-[#2E3442] border border-white/20 rounded-xl px-3 py-1.5 text-xs text-white outline-none cursor-pointer"
+                className="[color-scheme:light] bg-white border border-stone-300 rounded-xl px-3 py-1.5 text-xs text-zinc-900 font-semibold outline-none cursor-pointer"
               >
-                <option value="all" className="bg-[#242934]">
+                <option value="all" className="bg-white text-zinc-900">
                   All Statuses
                 </option>
-                <option value="delayed" className="bg-[#242934]">
+                <option value="delayed" className="bg-white text-zinc-900">
                   Delayed Only
                 </option>
-                <option value="pending" className="bg-[#242934]">
+                <option value="pending" className="bg-white text-zinc-900">
                   Pending
                 </option>
-                <option value="preparing" className="bg-[#242934]">
+                <option value="preparing" className="bg-white text-zinc-900">
                   Preparing
                 </option>
-                <option value="ready" className="bg-[#242934]">
+                <option value="ready" className="bg-white text-zinc-900">
                   Ready
                 </option>
-                <option value="picked_up" className="bg-[#242934]">
+                <option value="picked_up" className="bg-white text-zinc-900">
                   On the Way
                 </option>
-                <option value="delivered" className="bg-[#242934]">
+                <option value="delivered" className="bg-white text-zinc-900">
                   Delivered
                 </option>
-                <option value="cancelled" className="bg-[#242934]">
+                <option value="cancelled" className="bg-white text-zinc-900">
                   Cancelled
                 </option>
               </select>
@@ -1353,9 +1898,9 @@ export default function SuperAdminPage() {
               <button
                 type="button"
                 onClick={exportCsv}
-                className="inline-flex items-center gap-1.5 bg-[#2E3442] hover:bg-white/15 border border-white/20 text-xs font-bold text-white px-3 py-1.5 rounded-xl transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 bg-white hover:bg-[#F3EFE6] border border-stone-300 text-xs font-bold text-zinc-900 px-3 py-1.5 rounded-xl transition-colors cursor-pointer"
               >
-                <Download className="w-3.5 h-3.5 text-[#FFD43B]" />
+                <Download className="w-3.5 h-3.5 text-[#D94E1F]" />
                 Export CSV
               </button>
             </div>
@@ -1363,13 +1908,13 @@ export default function SuperAdminPage() {
 
           {loading ? (
             <div className="p-6">
-              <div className="h-40 rounded-xl bg-[#2E3442] animate-pulse" />
+              <div className="h-40 rounded-xl bg-[#F3EFE6] animate-pulse" />
             </div>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
-                  <tr className="bg-[#2E3442] border-b border-white/15 text-slate-200 uppercase tracking-wider text-[11px]">
+                  <tr className="bg-[#F3EFE6] border-b border-stone-200 text-zinc-700 uppercase tracking-wider text-[11px]">
                     <th className="py-3 px-5">Order</th>
                     <th className="py-3 px-4">Customer</th>
                     <th className="py-3 px-4">Restaurant</th>
@@ -1380,10 +1925,13 @@ export default function SuperAdminPage() {
                     <th className="py-3 px-5 text-right">Amount</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-white/10">
+                <tbody className="divide-y divide-stone-200/80">
                   {filteredOrders.length === 0 ? (
                     <tr>
-                      <td colSpan={8} className="py-8 text-center text-slate-200">
+                      <td
+                        colSpan={8}
+                        className="py-8 text-center text-zinc-600 font-medium"
+                      >
                         No order records match your current search or filter.
                       </td>
                     </tr>
@@ -1395,49 +1943,49 @@ export default function SuperAdminPage() {
                         <tr
                           key={o.id}
                           onClick={() => setSelectedOrder(o)}
-                          className="cursor-pointer hover:bg-white/[0.04] transition-colors"
+                          className="cursor-pointer hover:bg-[#FAF7F2] transition-colors"
                         >
                           <td className="py-3.5 px-5 font-mono">
-                            <span className="text-[#FFD43B] font-bold">
+                            <span className="text-[#D94E1F] font-extrabold">
                               #{o.id.slice(0, 8)}
                             </span>
                           </td>
                           <td className="py-3.5 px-4">
-                            <div className="font-bold text-white">
+                            <div className="font-bold text-zinc-900">
                               {o.customer_name || "Guest"}
                             </div>
-                            <div className="text-slate-200">
+                            <div className="text-zinc-600">
                               {o.customer_phone || "—"}
                             </div>
                           </td>
-                          <td className="py-3.5 px-4 text-slate-100 font-medium">
+                          <td className="py-3.5 px-4 text-zinc-800 font-medium">
                             {o.restaurants?.name || "—"}
                           </td>
                           <td className="py-3.5 px-4">
                             {o.rider_name ? (
                               <div>
-                                <div className="font-bold text-sky-300 capitalize">
+                                <div className="font-bold text-sky-800 capitalize">
                                   {o.rider_name}
                                 </div>
-                                <div className="text-slate-200">
+                                <div className="text-zinc-600">
                                   {o.rider_phone || "—"}
                                 </div>
                               </div>
                             ) : (
-                              <span className="text-slate-300 italic">
+                              <span className="text-zinc-500 italic">
                                 Unassigned
                               </span>
                             )}
                           </td>
-                          <td className="py-3.5 px-4 text-slate-100">
+                          <td className="py-3.5 px-4 text-zinc-800">
                             {o.delivery_area || "Faisalabad"}
                           </td>
                           <td className="py-3.5 px-4">
                             <span
                               className={
                                 delayed
-                                  ? "text-red-300 font-extrabold"
-                                  : "text-slate-200"
+                                  ? "text-rose-700 font-extrabold"
+                                  : "text-zinc-700 font-medium"
                               }
                             >
                               {mins}m
@@ -1447,14 +1995,14 @@ export default function SuperAdminPage() {
                             <span
                               className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase border ${
                                 delayed
-                                  ? "bg-red-500/20 text-red-200 border-red-400/40"
+                                  ? "bg-rose-100 text-rose-900 border-rose-300"
                                   : STATUS_BADGE[o.status]
                               }`}
                             >
                               {o.status.replace("_", " ")}
                             </span>
                           </td>
-                          <td className="py-3.5 px-5 text-right font-extrabold text-white">
+                          <td className="py-3.5 px-5 text-right font-extrabold text-zinc-900">
                             Rs. {o.total_amount.toLocaleString()}
                           </td>
                         </tr>
@@ -1471,17 +2019,17 @@ export default function SuperAdminPage() {
       {/* ORDER INSPECTION POP-UP MODAL */}
       {selectedOrder && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-zinc-950/50 backdrop-blur-xs"
           onClick={() => setSelectedOrder(null)}
         >
           <div
-            className="w-full max-w-lg bg-[#242934] border border-white/20 rounded-2xl p-6 space-y-5 shadow-2xl max-h-[90vh] overflow-y-auto"
+            className="w-full max-w-lg bg-white border border-stone-200 rounded-2xl p-6 space-y-5 shadow-2xl max-h-[90vh] overflow-y-auto text-zinc-900"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-start justify-between gap-3 border-b border-white/15 pb-4">
+            <div className="flex items-start justify-between gap-3 border-b border-stone-200 pb-4">
               <div>
                 <div className="flex items-center gap-2">
-                  <span className="font-mono text-xs font-bold text-[#FFD43B]">
+                  <span className="font-mono text-xs font-extrabold text-[#D94E1F]">
                     #{selectedOrder.id.slice(0, 8)}
                   </span>
                   <span
@@ -1492,10 +2040,10 @@ export default function SuperAdminPage() {
                     {selectedOrder.status.replace("_", " ")}
                   </span>
                 </div>
-                <h3 className="text-lg font-bold text-white mt-1">
+                <h3 className="text-lg font-extrabold text-zinc-900 mt-1">
                   {selectedOrder.restaurants?.name || "Restaurant Order"}
                 </h3>
-                <p className="text-xs text-slate-200">
+                <p className="text-xs text-zinc-600">
                   Placed {new Date(selectedOrder.created_at).toLocaleString()} (
                   {getElapsedMins(selectedOrder.created_at)} mins ago)
                 </p>
@@ -1503,88 +2051,88 @@ export default function SuperAdminPage() {
               <button
                 type="button"
                 onClick={() => setSelectedOrder(null)}
-                className="p-2 rounded-full bg-[#2E3442] border border-white/20 text-slate-200 hover:text-white"
+                className="p-2 rounded-full bg-[#F3EFE6] border border-stone-300 text-zinc-700 hover:text-zinc-900 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-              <div className="bg-[#2E3442] border border-white/15 rounded-xl p-3.5 space-y-1.5">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-[#FFD43B] flex items-center gap-1.5">
+              <div className="bg-[#FAF7F2] border border-stone-200 rounded-xl p-3.5 space-y-1.5">
+                <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#D94E1F] flex items-center gap-1.5">
                   <User className="w-3.5 h-3.5" /> Customer
                 </p>
-                <p className="font-bold text-white text-sm">
+                <p className="font-bold text-zinc-900 text-sm">
                   {selectedOrder.customer_name || "Guest"}
                 </p>
-                <p className="text-slate-100">
+                <p className="text-zinc-700">
                   {selectedOrder.customer_phone || "No phone"}
                 </p>
-                <p className="text-slate-200 pt-1">
+                <p className="text-zinc-600 pt-1">
                   {selectedOrder.delivery_address}
                 </p>
                 {selectedOrder.customer_phone && (
                   <a
                     href={`tel:${selectedOrder.customer_phone}`}
-                    className="inline-flex items-center gap-1 text-[#FF8A50] font-semibold pt-1 hover:underline"
+                    className="inline-flex items-center gap-1 text-[#D94E1F] font-bold pt-1 hover:underline"
                   >
                     <Phone className="w-3 h-3" /> Call Customer
                   </a>
                 )}
               </div>
 
-              <div className="bg-[#2E3442] border border-white/15 rounded-xl p-3.5 space-y-1.5">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-sky-300 flex items-center gap-1.5">
+              <div className="bg-[#FAF7F2] border border-stone-200 rounded-xl p-3.5 space-y-1.5">
+                <p className="text-[11px] font-extrabold uppercase tracking-wider text-sky-800 flex items-center gap-1.5">
                   <Bike className="w-3.5 h-3.5" /> Assigned Rider
                 </p>
                 {selectedOrder.rider_name ? (
                   <>
-                    <p className="font-bold text-sky-300 text-sm capitalize">
+                    <p className="font-bold text-sky-900 text-sm capitalize">
                       {selectedOrder.rider_name}
                     </p>
-                    <p className="text-slate-100">
+                    <p className="text-zinc-700">
                       {selectedOrder.rider_phone || "No phone"}
                     </p>
                     {selectedOrder.rider_phone && (
                       <a
                         href={`tel:${selectedOrder.rider_phone}`}
-                        className="inline-flex items-center gap-1 text-sky-300 font-semibold pt-1 hover:underline"
+                        className="inline-flex items-center gap-1 text-sky-800 font-bold pt-1 hover:underline"
                       >
                         <Phone className="w-3 h-3" /> Call Rider
                       </a>
                     )}
                   </>
                 ) : (
-                  <p className="text-slate-300 italic pt-1">
+                  <p className="text-zinc-500 italic pt-1">
                     No rider assigned yet
                   </p>
                 )}
               </div>
             </div>
 
-            <div className="bg-[#1C2029] border border-white/15 rounded-xl p-4 space-y-2 text-xs">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-[#FFD43B] flex items-center gap-1.5 pb-1">
-                <Receipt className="w-3.5 h-3.5" /> Ordered Items
+            <div className="bg-[#FAF7F2] border border-stone-200 rounded-xl p-4 space-y-2 text-xs">
+              <p className="text-[11px] font-extrabold uppercase tracking-wider text-zinc-800 flex items-center gap-1.5 pb-1">
+                <Receipt className="w-3.5 h-3.5 text-[#D94E1F]" /> Ordered Items
               </p>
               {selectedOrder.order_items.map((item) => (
                 <div
                   key={item.id}
-                  className="flex justify-between text-slate-100"
+                  className="flex justify-between text-zinc-800"
                 >
                   <span>
-                    <strong className="text-[#FF8A50] mr-1.5">
+                    <strong className="text-[#D94E1F] mr-1.5">
                       {item.quantity}x
                     </strong>
                     {item.menu_items?.name || "Menu Item"}
                   </span>
-                  <span className="text-slate-200">
+                  <span className="font-semibold text-zinc-900">
                     Rs. {item.price * item.quantity}
                   </span>
                 </div>
               ))}
-              <div className="flex justify-between text-sm font-bold text-white pt-2 border-t border-white/15">
+              <div className="flex justify-between text-sm font-extrabold text-zinc-900 pt-2 border-t border-stone-200">
                 <span>Total Payable (COD)</span>
-                <span className="text-emerald-300">
+                <span className="text-emerald-700">
                   Rs. {selectedOrder.total_amount.toLocaleString()}
                 </span>
               </div>
@@ -1592,7 +2140,7 @@ export default function SuperAdminPage() {
 
             <div className="space-y-3 pt-1">
               <div className="flex items-center justify-between gap-2">
-                <label className="text-xs font-semibold text-white">
+                <label className="text-xs font-bold text-zinc-900">
                   Override Order Status:
                 </label>
                 <select
@@ -1604,38 +2152,50 @@ export default function SuperAdminPage() {
                       e.target.value as SuperOrder["status"]
                     )
                   }
-                  className="bg-[#2E3442] border border-white/20 rounded-xl px-3 py-2 text-xs font-semibold text-white outline-none focus:border-[#FFD43B]"
+                  className="[color-scheme:light] bg-white border border-stone-300 rounded-xl px-3 py-2 text-xs font-bold text-zinc-900 outline-none focus:border-[#D94E1F]"
                 >
-                  <option value="pending">Pending</option>
-                  <option value="preparing">Preparing</option>
-                  <option value="ready">Ready for Pickup</option>
-                  <option value="picked_up">Picked Up / On Way</option>
-                  <option value="delivered">Delivered</option>
-                  <option value="cancelled">Cancelled</option>
+                  <option value="pending" className="bg-white text-zinc-900">
+                    Pending
+                  </option>
+                  <option value="preparing" className="bg-white text-zinc-900">
+                    Preparing
+                  </option>
+                  <option value="ready" className="bg-white text-zinc-900">
+                    Ready for Pickup
+                  </option>
+                  <option value="picked_up" className="bg-white text-zinc-900">
+                    Picked Up / On Way
+                  </option>
+                  <option value="delivered" className="bg-white text-zinc-900">
+                    Delivered
+                  </option>
+                  <option value="cancelled" className="bg-white text-zinc-900">
+                    Cancelled
+                  </option>
                 </select>
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/15">
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-stone-200">
                 {selectedOrder.customer_id ? (
                   <button
                     type="button"
                     onClick={() => handleGrantApologyPoints(selectedOrder)}
-                    className="inline-flex items-center gap-1.5 bg-[#FFD43B]/20 hover:bg-[#FFD43B]/30 border border-[#FFD43B]/40 text-xs font-bold text-[#FFD43B] px-3.5 py-2 rounded-xl"
+                    className="inline-flex items-center gap-1.5 bg-amber-100 hover:bg-amber-200/80 border border-amber-300 text-xs font-extrabold text-amber-950 px-3.5 py-2 rounded-xl cursor-pointer"
                   >
                     {rewardedOrderId === selectedOrder.id ? (
                       <>
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-300" />
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700" />
                         +50 Pts Sent
                       </>
                     ) : (
                       <>
-                        <Coins className="w-3.5 h-3.5" />
+                        <Coins className="w-3.5 h-3.5 text-amber-800" />
                         Grant +50 Apology Pts
                       </>
                     )}
                   </button>
                 ) : (
-                  <span className="text-[11px] text-slate-300">
+                  <span className="text-[11px] text-zinc-500">
                     Guest order (no points account)
                   </span>
                 )}
@@ -1643,7 +2203,7 @@ export default function SuperAdminPage() {
                 <Link
                   href={`/order/${selectedOrder.id}`}
                   target="_blank"
-                  className="inline-flex items-center gap-1.5 bg-[#FF6B2B] hover:bg-[#ff5714] text-white text-xs font-bold px-4 py-2 rounded-xl"
+                  className="inline-flex items-center gap-1.5 bg-[#D94E1F] hover:bg-[#BD3F14] text-white text-xs font-bold px-4 py-2 rounded-xl"
                 >
                   Live Map Tracker <ExternalLink className="w-3.5 h-3.5" />
                 </Link>
@@ -1653,25 +2213,25 @@ export default function SuperAdminPage() {
         </div>
       )}
 
-      {/* SLIDE-OVER RESTAURANT MANAGEMENT DRAWER */}
+      {/* SLIDE-OVER RESTAURANT PROFILE & MANAGEMENT DRAWER */}
       {drawerOpen && (
         <div
-          className="fixed inset-0 z-50 flex justify-end bg-black/70 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex justify-end bg-zinc-950/50 backdrop-blur-xs"
           onClick={() => setDrawerOpen(false)}
         >
           <div
-            className="w-full max-w-lg bg-[#242934] border-l border-white/20 h-full overflow-y-auto p-6 flex flex-col justify-between shadow-2xl"
+            className="w-full max-w-lg bg-white border-l border-stone-200 h-full overflow-y-auto p-6 flex flex-col justify-between shadow-2xl text-zinc-900"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="space-y-6">
-              <div className="flex items-center justify-between border-b border-white/15 pb-4">
+            <div className="space-y-5">
+              <div className="flex items-center justify-between border-b border-stone-200 pb-4">
                 <div>
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#FFD43B]">
+                  <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#D94E1F]">
                     {drawerMode === "edit"
-                      ? "Restaurant Control Form"
+                      ? "Restaurant Profile & Controls"
                       : "Onboard New Kitchen"}
                   </span>
-                  <h2 className="text-xl font-bold text-white mt-0.5">
+                  <h2 className="text-xl font-extrabold text-zinc-900 mt-0.5">
                     {drawerMode === "edit"
                       ? activeRestaurant?.name
                       : "Add Faisalabad Restaurant"}
@@ -1680,43 +2240,89 @@ export default function SuperAdminPage() {
                 <button
                   type="button"
                   onClick={() => setDrawerOpen(false)}
-                  className="p-2 rounded-full bg-[#2E3442] border border-white/20 text-slate-200 hover:text-white"
+                  className="p-2 rounded-full bg-[#F3EFE6] border border-stone-300 text-zinc-700 hover:text-zinc-900 cursor-pointer"
                 >
                   <X className="w-5 h-5" />
                 </button>
               </div>
 
+              {/* Linked Account & Quick Links Summary */}
               {drawerMode === "edit" && activeRestaurant && (
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedRestaurantId(activeRestaurant.id);
-                      setDrawerOpen(false);
-                    }}
-                    className="text-xs font-bold bg-[#FF6B2B]/20 text-[#FF8A50] border border-[#FF6B2B]/40 px-3 py-1.5 rounded-lg hover:bg-[#FF6B2B]/30"
-                  >
-                    Filter Orders
-                  </button>
-                  <Link
-                    href={`/restaurants/${activeRestaurant.slug}`}
-                    target="_blank"
-                    className="inline-flex items-center gap-1 text-xs font-bold bg-[#2E3442] text-white border border-white/20 px-3 py-1.5 rounded-lg hover:border-[#FFD43B]"
-                  >
-                    Storefront <ExternalLink className="w-3 h-3" />
-                  </Link>
-                  <Link
-                    href="/admin/menu"
-                    className="text-xs font-bold bg-[#2E3442] text-[#FFD43B] border border-white/20 px-3 py-1.5 rounded-lg hover:border-[#FFD43B]"
-                  >
-                    Manage Menu &amp; Dish Photos
-                  </Link>
+                <div className="space-y-3">
+                  <div className="bg-[#FAF7F2] border border-stone-200 rounded-xl p-3.5 space-y-1.5 text-xs">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#D94E1F]">
+                        Account &amp; Contact Overview
+                      </span>
+                      {activeDrawerProfile && (
+                        <span className="text-[10px] font-bold bg-white border border-stone-300 text-zinc-700 px-2 py-0.5 rounded-full">
+                          {activeDrawerProfile.sourceLabel}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-zinc-700">
+                      Owner:{" "}
+                      <strong className="text-zinc-900">
+                        {activeDrawerProfile?.ownerName || "Unassigned"}
+                      </strong>
+                    </p>
+                    <p className="text-zinc-700">
+                      Login Email:{" "}
+                      <strong className="text-zinc-900">
+                        {activeDrawerProfile?.ownerEmail || "Not linked"}
+                      </strong>
+                    </p>
+                    <p className="text-zinc-700">
+                      Phone:{" "}
+                      {activeDrawerProfile?.ownerPhone ? (
+                        <a
+                          href={`tel:${activeDrawerProfile.ownerPhone}`}
+                          className="font-bold text-emerald-700 hover:underline"
+                        >
+                          {activeDrawerProfile.ownerPhone}
+                        </a>
+                      ) : (
+                        <span className="text-zinc-500">Not set</span>
+                      )}
+                    </p>
+                    {activeRestaurant.owner_id && (
+                      <p className="text-[11px] font-mono text-zinc-500 pt-0.5">
+                        Owner UUID: {activeRestaurant.owner_id}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedRestaurantId(activeRestaurant.id);
+                        setDrawerOpen(false);
+                      }}
+                      className="text-xs font-bold bg-orange-50 text-[#D94E1F] border border-orange-200 px-3 py-1.5 rounded-lg hover:bg-orange-100 cursor-pointer"
+                    >
+                      Filter Orders
+                    </button>
+                    <Link
+                      href={`/restaurants/${activeRestaurant.slug}`}
+                      target="_blank"
+                      className="inline-flex items-center gap-1 text-xs font-bold bg-[#F3EFE6] text-zinc-900 border border-stone-300 px-3 py-1.5 rounded-lg hover:bg-stone-200/70"
+                    >
+                      Storefront <ExternalLink className="w-3 h-3" />
+                    </Link>
+                    <Link
+                      href="/admin/menu"
+                      className="text-xs font-bold bg-[#F3EFE6] text-zinc-900 border border-stone-300 px-3 py-1.5 rounded-lg hover:bg-stone-200/70"
+                    >
+                      Manage Menu &amp; Dish Photos
+                    </Link>
+                  </div>
                 </div>
               )}
 
               <form onSubmit={handleSaveRestaurant} className="space-y-4">
                 <div>
-                  <label className="block text-xs font-semibold text-white mb-1.5">
+                  <label className="block text-xs font-bold text-zinc-900 mb-1.5">
                     Restaurant Name
                   </label>
                   <input
@@ -1725,85 +2331,185 @@ export default function SuperAdminPage() {
                     value={formName}
                     onChange={(e) => setFormName(e.target.value)}
                     placeholder="e.g. Kohinoor Grill House"
-                    className="w-full bg-[#2E3442] border border-white/20 rounded-xl px-4 py-2.5 text-sm text-white placeholder:text-slate-300 outline-none focus:border-[#FFD43B]"
+                    className="w-full bg-white border border-stone-300 rounded-xl px-4 py-2.5 text-sm text-zinc-900 placeholder:text-zinc-400 outline-none focus:border-[#D94E1F]"
                   />
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-white mb-1.5">
-                      Faisalabad Zone
-                    </label>
-                    <select
-                      value={formArea}
-                      onChange={(e) => setFormArea(e.target.value)}
-                      className="w-full bg-[#2E3442] border border-white/20 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#FFD43B]"
-                    >
-                      {FAISALABAD_AREAS.map((a) => (
-                        <option key={a} value={a} className="bg-[#242934]">
-                          {a}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                {/* Partner Contact, Custom Zone & Street Address Fields */}
+                <div className="bg-[#FAF7F2] border border-stone-200 rounded-xl p-3.5 space-y-3">
+                  <p className="text-[11px] font-extrabold uppercase tracking-wider text-zinc-700">
+                    Partner Contact, Zone &amp; Full Address
+                  </p>
 
-                  <div>
-                    <label className="block text-xs font-semibold text-white mb-1.5">
-                      Cuisine Category
-                    </label>
-                    <input
-                      required
-                      type="text"
-                      value={formCuisine}
-                      onChange={(e) => setFormCuisine(e.target.value)}
-                      placeholder="e.g. BBQ, Burgers, Pizza"
-                      className="w-full bg-[#2E3442] border border-white/20 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder:text-slate-300 outline-none focus:border-[#FFD43B]"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-white mb-1.5">
-                      Delivery Time Label
-                    </label>
-                    <div className="relative">
-                      <Clock className="w-3.5 h-3.5 text-[#FFD43B] absolute left-3 top-1/2 -translate-y-1/2" />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-bold text-zinc-900 mb-1">
+                        Owner Full Name
+                      </label>
                       <input
                         type="text"
-                        value={formDeliveryTime}
-                        onChange={(e) => setFormDeliveryTime(e.target.value)}
-                        placeholder="25-35 min"
-                        className="w-full bg-[#2E3442] border border-white/20 rounded-xl pl-9 pr-3 py-2.5 text-sm text-white outline-none focus:border-[#FFD43B]"
+                        value={formOwnerName}
+                        onChange={(e) => setFormOwnerName(e.target.value)}
+                        placeholder="e.g. Bilal Ahmed"
+                        className="w-full bg-white border border-stone-300 rounded-xl px-3 py-2 text-xs text-zinc-900 placeholder:text-zinc-400 outline-none focus:border-[#D94E1F]"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold text-zinc-900 mb-1">
+                        Owner Phone Number
+                      </label>
+                      <input
+                        type="text"
+                        value={formOwnerPhone}
+                        onChange={(e) => setFormOwnerPhone(e.target.value)}
+                        placeholder="0300-1234567"
+                        className="w-full bg-white border border-stone-300 rounded-xl px-3 py-2 text-xs text-zinc-900 placeholder:text-zinc-400 outline-none focus:border-[#D94E1F]"
                       />
                     </div>
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold text-white mb-1.5">
+                    <label className="block text-xs font-bold text-zinc-900 mb-1">
+                      Owner Email (Studio Login)
+                    </label>
+                    <input
+                      type="email"
+                      value={formOwnerEmail}
+                      onChange={(e) => setFormOwnerEmail(e.target.value)}
+                      placeholder="owner@restaurant.pk"
+                      className="w-full bg-white border border-stone-300 rounded-xl px-3 py-2 text-xs text-zinc-900 placeholder:text-zinc-400 outline-none focus:border-[#D94E1F]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-zinc-900 mb-1">
+                      Faisalabad Zone (Custom or Quick-Pick)
+                    </label>
+                    <input
+                      required
+                      type="text"
+                      value={formArea}
+                      onChange={(e) => setFormArea(e.target.value)}
+                      placeholder="Type any zone e.g. Satiana Road, D Ground, Kohinoor..."
+                      className="w-full bg-white border border-stone-300 rounded-xl px-3 py-2 text-xs font-medium text-zinc-900 placeholder:text-zinc-400 outline-none focus:border-[#D94E1F]"
+                    />
+                    <div className="flex flex-wrap gap-1.5 mt-2">
+                      {QUICK_FAISALABAD_ZONES.map((zone) => {
+                        const active =
+                          formArea.trim().toLowerCase() === zone.toLowerCase();
+                        return (
+                          <button
+                            key={zone}
+                            type="button"
+                            onClick={() => setFormArea(zone)}
+                            className={`text-[11px] font-semibold px-2.5 py-1 rounded-full border transition-colors cursor-pointer ${
+                              active
+                                ? "bg-[#D94E1F] text-white border-[#D94E1F]"
+                                : "bg-white hover:bg-stone-100 text-zinc-700 border-stone-300"
+                            }`}
+                          >
+                            {zone}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-zinc-900 mb-1">
+                      Full Street Address
+                    </label>
+                    <input
+                      type="text"
+                      value={formAddress}
+                      onChange={(e) => setFormAddress(e.target.value)}
+                      placeholder="e.g. Main Satiana Road, Near Rescue 1122, Faisalabad"
+                      className="w-full bg-white border border-stone-300 rounded-xl px-3 py-2 text-xs text-zinc-900 placeholder:text-zinc-400 outline-none focus:border-[#D94E1F]"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-zinc-900 mb-1.5">
+                    Cuisine Category
+                  </label>
+                  <input
+                    required
+                    type="text"
+                    value={formCuisine}
+                    onChange={(e) => setFormCuisine(e.target.value)}
+                    placeholder="e.g. Desi Cuisine, BBQ, Burgers, Pizza"
+                    className="w-full bg-white border border-stone-300 rounded-xl px-3.5 py-2.5 text-sm text-zinc-900 placeholder:text-zinc-400 outline-none focus:border-[#D94E1F]"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-zinc-900 mb-1.5">
+                      Delivery Time Label
+                    </label>
+                    <div className="relative">
+                      <Clock className="w-3.5 h-3.5 text-[#D94E1F] absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={formDeliveryTime}
+                        onChange={(e) => setFormDeliveryTime(e.target.value)}
+                        placeholder="25-35 min"
+                        className="w-full bg-white border border-stone-300 rounded-xl pl-9 pr-3 py-2.5 text-sm text-zinc-900 outline-none focus:border-[#D94E1F]"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-zinc-900 mb-1.5">
                       Discount Offer (%)
                     </label>
                     <div className="relative">
-                      <Tag className="w-3.5 h-3.5 text-[#FF8A50] absolute left-3 top-1/2 -translate-y-1/2" />
+                      <Tag className="w-3.5 h-3.5 text-[#D94E1F] absolute left-3 top-1/2 -translate-y-1/2" />
                       <input
                         type="number"
                         min={0}
                         max={80}
                         value={formDiscount}
                         onChange={(e) => setFormDiscount(Number(e.target.value))}
-                        className="w-full bg-[#2E3442] border border-white/20 rounded-xl pl-9 pr-3 py-2.5 text-sm text-white outline-none focus:border-[#FFD43B]"
+                        className="w-full bg-white border border-stone-300 rounded-xl pl-9 pr-3 py-2.5 text-sm text-zinc-900 outline-none focus:border-[#D94E1F]"
                       />
                     </div>
                   </div>
                 </div>
 
+                <div className="flex items-center justify-between bg-[#FAF7F2] border border-stone-200 rounded-xl px-4 py-3">
+                  <div>
+                    <p className="text-xs font-bold text-zinc-900">
+                      Storefront Availability
+                    </p>
+                    <p className="text-[11px] text-zinc-600">
+                      {formIsOpen
+                        ? "Currently open and accepting customer orders"
+                        : "Temporarily closed to incoming orders"}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setFormIsOpen((prev) => !prev)}
+                    className={`px-3.5 py-1.5 rounded-full text-xs font-extrabold border transition-colors cursor-pointer ${
+                      formIsOpen
+                        ? "bg-emerald-100 text-emerald-900 border-emerald-300"
+                        : "bg-zinc-200 text-zinc-800 border-zinc-300"
+                    }`}
+                  >
+                    {formIsOpen ? "Open" : "Closed"}
+                  </button>
+                </div>
+
                 <div className="space-y-2">
-                  <label className="block text-xs font-semibold text-white">
+                  <label className="block text-xs font-bold text-zinc-900">
                     Restaurant Cover Photo (Upload or Paste URL)
                   </label>
                   <div className="flex items-center gap-2">
-                    <label className="cursor-pointer inline-flex items-center gap-1.5 bg-[#2E3442] hover:bg-white/15 border border-[#FFD43B]/50 text-xs font-bold text-[#FFD43B] px-3.5 py-2.5 rounded-xl shrink-0">
-                      <Upload className="w-3.5 h-3.5" />
+                    <label className="cursor-pointer inline-flex items-center gap-1.5 bg-[#F3EFE6] hover:bg-stone-200/80 border border-stone-300 text-xs font-bold text-zinc-900 px-3.5 py-2.5 rounded-xl shrink-0">
+                      <Upload className="w-3.5 h-3.5 text-[#D94E1F]" />
                       {uploadingImg ? "Uploading..." : "Upload Photo"}
                       <input
                         type="file"
@@ -1818,11 +2524,11 @@ export default function SuperAdminPage() {
                       value={formImageUrl}
                       onChange={(e) => setFormImageUrl(e.target.value)}
                       placeholder="Or paste image URL..."
-                      className="w-full bg-[#2E3442] border border-white/20 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder:text-slate-300 outline-none focus:border-[#FFD43B]"
+                      className="w-full bg-white border border-stone-300 rounded-xl px-3.5 py-2.5 text-xs text-zinc-900 placeholder:text-zinc-400 outline-none focus:border-[#D94E1F]"
                     />
                   </div>
                   {formImageUrl && (
-                    <div className="h-28 w-full rounded-xl overflow-hidden border border-white/15 bg-[#1C2029]">
+                    <div className="h-28 w-full rounded-xl overflow-hidden border border-stone-200 bg-[#F3EFE6]">
                       <img
                         src={formImageUrl}
                         alt="Preview"
@@ -1833,7 +2539,7 @@ export default function SuperAdminPage() {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-white mb-1.5">
+                  <label className="block text-xs font-bold text-zinc-900 mb-1.5">
                     Short Description
                   </label>
                   <textarea
@@ -1841,7 +2547,7 @@ export default function SuperAdminPage() {
                     value={formDescription}
                     onChange={(e) => setFormDescription(e.target.value)}
                     placeholder="Signature smash burgers, charcoal grills, and fresh naan..."
-                    className="w-full bg-[#2E3442] border border-white/20 rounded-xl px-4 py-2.5 text-sm text-white placeholder:text-slate-300 outline-none focus:border-[#FFD43B]"
+                    className="w-full bg-white border border-stone-300 rounded-xl px-4 py-2.5 text-sm text-zinc-900 placeholder:text-zinc-400 outline-none focus:border-[#D94E1F]"
                   />
                 </div>
 
@@ -1850,19 +2556,19 @@ export default function SuperAdminPage() {
                     className={`text-xs font-bold ${
                       restSaveMsg.startsWith("Error") ||
                       restSaveMsg.startsWith("Upload error")
-                        ? "text-red-300"
-                        : "text-emerald-300"
+                        ? "text-rose-700"
+                        : "text-emerald-700"
                     }`}
                   >
                     {restSaveMsg}
                   </p>
                 )}
 
-                <div className="pt-2 flex items-center gap-3">
+                <div className="pt-2 flex flex-wrap items-center gap-2.5">
                   <button
                     type="submit"
                     disabled={savingRest || uploadingImg}
-                    className="flex-1 bg-[#FF6B2B] hover:bg-[#ff5714] disabled:opacity-50 text-white text-sm font-extrabold py-3 rounded-xl inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                    className="flex-1 bg-[#D94E1F] hover:bg-[#BD3F14] disabled:opacity-50 text-white text-sm font-extrabold py-3 rounded-xl inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
                   >
                     <Save className="w-4 h-4" />
                     {savingRest
@@ -1871,10 +2577,35 @@ export default function SuperAdminPage() {
                       ? "Save Changes"
                       : "Create Restaurant"}
                   </button>
+
+                  {drawerMode === "edit" && activeRestaurant && (
+                    <button
+                      type="button"
+                      disabled={restaurantActionId === activeRestaurant.id}
+                      onClick={() => {
+                        const orderCount = orders.filter(
+                          (o) => o.restaurant_id === activeRestaurant.id
+                        ).length;
+                        handleDeleteOrArchiveRestaurant(
+                          activeRestaurant,
+                          orderCount
+                        );
+                      }}
+                      className="bg-rose-50 hover:bg-rose-100 border border-rose-300 text-rose-800 text-sm font-bold px-4 py-3 rounded-xl inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                      {orders.filter(
+                        (o) => o.restaurant_id === activeRestaurant.id
+                      ).length > 0
+                        ? "Archive"
+                        : "Delete"}
+                    </button>
+                  )}
+
                   <button
                     type="button"
                     onClick={() => setDrawerOpen(false)}
-                    className="bg-[#2E3442] border border-white/20 text-white text-sm font-semibold px-5 py-3 rounded-xl hover:border-[#FFD43B]"
+                    className="bg-[#F3EFE6] border border-stone-300 text-zinc-800 text-sm font-semibold px-4 py-3 rounded-xl hover:bg-stone-200/70 cursor-pointer"
                   >
                     Cancel
                   </button>
