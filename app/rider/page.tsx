@@ -1,3 +1,4 @@
+// FILE: app/rider/page.tsx
 "use client";
 
 import { useEffect, useState, useCallback, useRef } from "react";
@@ -14,20 +15,30 @@ import {
   ChefHat,
   Navigation,
   User,
+  Home,
+  Lock,
+  ShieldAlert,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 
 interface RiderOrder {
   id: string;
   status: "ready" | "picked_up" | "delivered";
-  customer_name: string | null;
-  customer_phone: string | null;
-  delivery_address: string;
+  customer_name: string | null; // first name only
+  delivery_area: string | null;
   total_amount: number;
   created_at: string;
+  rider_id: string | null;
   rider_name: string | null;
   rider_phone: string | null;
   restaurants: { name: string; area: string } | null;
+}
+
+interface CustomerDetails {
+  order_id: string;
+  customer_name: string | null;
+  customer_phone: string | null;
+  delivery_address: string | null;
 }
 
 function formatWhatsAppNumber(phone: string | null) {
@@ -38,21 +49,57 @@ function formatWhatsAppNumber(phone: string | null) {
 }
 
 export default function RiderPage() {
+  const [authStatus, setAuthStatus] = useState<
+    "checking" | "authorized" | "unauthorized"
+  >("checking");
+  const [userId, setUserId] = useState<string | null>(null);
+
   const [orders, setOrders] = useState<RiderOrder[]>([]);
+  const [details, setDetails] = useState<Record<string, CustomerDetails>>({});
   const [loading, setLoading] = useState(true);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
 
-  // Rider profile (saved in localStorage)
+  // Rider contact details shown to the customer (saved on this device)
   const [riderName, setRiderName] = useState("");
   const [riderPhone, setRiderPhone] = useState("");
-  const [gpsStatus, setGpsStatus] = useState<"idle" | "active" | "error">("idle");
+  const [gpsStatus, setGpsStatus] = useState<"idle" | "active" | "error">(
+    "idle"
+  );
   const lastPushRef = useRef<number>(0);
 
+  // 1. Only approved riders (or admins) may use this page
   useEffect(() => {
-    const savedName = localStorage.getItem("sp-rider-name") || "";
-    const savedPhone = localStorage.getItem("sp-rider-phone") || "";
-    setRiderName(savedName);
-    setRiderPhone(savedPhone);
+    const checkRider = async () => {
+      const supabase = createClient();
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+
+      if (!user) {
+        setAuthStatus("unauthorized");
+        return;
+      }
+
+      const { data: profile } = await supabase
+        .from("profiles")
+        .select("role")
+        .eq("id", user.id)
+        .maybeSingle();
+
+      if (profile?.role !== "rider" && profile?.role !== "admin") {
+        setAuthStatus("unauthorized");
+        return;
+      }
+
+      setUserId(user.id);
+      setAuthStatus("authorized");
+    };
+    checkRider();
+  }, []);
+
+  useEffect(() => {
+    setRiderName(localStorage.getItem("sp-rider-name") || "");
+    setRiderPhone(localStorage.getItem("sp-rider-phone") || "");
   }, []);
 
   const handleSaveProfile = (name: string, phone: string) => {
@@ -62,28 +109,58 @@ export default function RiderPage() {
     localStorage.setItem("sp-rider-phone", phone);
   };
 
+  // 2. Orders: ready ones (no private data) + my own accepted ones
   const fetchOrders = useCallback(async () => {
+    if (!userId) return;
     const supabase = createClient();
+
     const { data, error } = await supabase
       .from("orders")
       .select(
         `
-        id, status, customer_name, customer_phone,
-        delivery_address, total_amount, created_at,
-        rider_name, rider_phone,
+        id, status, customer_name, delivery_area,
+        total_amount, created_at,
+        rider_id, rider_name, rider_phone,
         restaurants ( name, area )
       `
       )
       .in("status", ["ready", "picked_up"])
+      .or(`status.eq.ready,rider_id.eq.${userId}`)
       .order("created_at", { ascending: true });
 
-    if (!error && data) {
-      setOrders(data as unknown as RiderOrder[]);
+    if (error || !data) {
+      setLoading(false);
+      return;
     }
+
+    const list = data as unknown as RiderOrder[];
+    setOrders(list);
+
+    // 3. Private details: the database only returns these for orders I accepted
+    const myIds = list
+      .filter((o) => o.status === "picked_up" && o.rider_id === userId)
+      .map((o) => o.id);
+
+    if (myIds.length > 0) {
+      const { data: det } = await supabase
+        .from("order_customer_details")
+        .select("order_id, customer_name, customer_phone, delivery_address")
+        .in("order_id", myIds);
+
+      const map: Record<string, CustomerDetails> = {};
+      (det as CustomerDetails[] | null)?.forEach((d) => {
+        map[d.order_id] = d;
+      });
+      setDetails(map);
+    } else {
+      setDetails({});
+    }
+
     setLoading(false);
-  }, []);
+  }, [userId]);
 
   useEffect(() => {
+    if (authStatus !== "authorized") return;
     fetchOrders();
 
     const supabase = createClient();
@@ -99,11 +176,11 @@ export default function RiderPage() {
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [fetchOrders]);
+  }, [authStatus, fetchOrders]);
 
   // Live GPS broadcasting while the rider has active 'picked_up' orders
   const activePickupIds = orders
-    .filter((o) => o.status === "picked_up")
+    .filter((o) => o.status === "picked_up" && o.rider_id === userId)
     .map((o) => o.id);
 
   useEffect(() => {
@@ -139,6 +216,7 @@ export default function RiderPage() {
     return () => {
       navigator.geolocation.clearWatch(watchId);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activePickupIds.join(",")]);
 
   const handleAcceptAndPickup = async (orderId: string) => {
@@ -150,22 +228,20 @@ export default function RiderPage() {
     setUpdatingId(orderId);
     const supabase = createClient();
 
-    const pushUpdate = async (lat?: number, lng?: number) => {
-      await supabase
-        .from("orders")
-        .update({
-          status: "picked_up",
-          rider_name: riderName.trim(),
-          rider_phone: riderPhone.trim(),
-          ...(lat !== undefined && lng !== undefined
-            ? {
-                rider_lat: lat,
-                rider_lng: lng,
-                last_location_at: new Date().toISOString(),
-              }
-            : {}),
-        })
-        .eq("id", orderId);
+    const accept = async (lat?: number, lng?: number) => {
+      const { data, error } = await supabase.rpc("accept_order", {
+        p_order_id: orderId,
+        p_rider_name: riderName.trim(),
+        p_rider_phone: riderPhone.trim(),
+        p_lat: lat ?? null,
+        p_lng: lng ?? null,
+      });
+
+      if (error) {
+        alert(`Could not accept order: ${error.message}`);
+      } else if (data === false) {
+        alert("Sorry, another rider already took this order.");
+      }
 
       await fetchOrders();
       setUpdatingId(null);
@@ -173,31 +249,73 @@ export default function RiderPage() {
 
     if (navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(
-        (pos) => pushUpdate(pos.coords.latitude, pos.coords.longitude),
-        () => pushUpdate(),
+        (pos) => accept(pos.coords.latitude, pos.coords.longitude),
+        () => accept(),
         { enableHighAccuracy: true, timeout: 5000 }
       );
     } else {
-      await pushUpdate();
+      await accept();
     }
   };
 
   const handleMarkDelivered = async (orderId: string) => {
     setUpdatingId(orderId);
     const supabase = createClient();
-    await supabase
+    const { error } = await supabase
       .from("orders")
       .update({ status: "delivered" })
-      .eq("id", orderId);
+      .eq("id", orderId)
+      .eq("rider_id", userId);
+
+    if (error) alert(`Could not update order: ${error.message}`);
+
     await fetchOrders();
     setUpdatingId(null);
   };
+
+  if (authStatus === "checking") {
+    return (
+      <div className="min-h-screen bg-[#1C2029] flex items-center justify-center text-white text-sm font-semibold">
+        Checking rider access...
+      </div>
+    );
+  }
+
+  if (authStatus === "unauthorized") {
+    return (
+      <div className="min-h-screen flex items-center justify-center px-4 bg-[#1C2029] text-white">
+        <div className="max-w-md w-full bg-[#242934] border border-white/15 rounded-2xl p-8 text-center space-y-4 shadow-lg">
+          <ShieldAlert className="w-12 h-12 text-[#FFD43B] mx-auto" />
+          <h1 className="text-xl font-extrabold">Rider Access Required</h1>
+          <p className="text-sm text-slate-200 leading-relaxed">
+            Sign in with an approved SP Food rider account to see deliveries.
+            If you are a new rider, ask the SP Food team to approve your
+            account.
+          </p>
+          <div className="flex items-center justify-center gap-3 pt-2">
+            <Link
+              href="/login"
+              className="bg-[#FF6B2B] hover:bg-[#ff5714] text-white text-sm font-bold px-5 py-2.5 rounded-full transition-colors"
+            >
+              Sign In
+            </Link>
+            <Link
+              href="/"
+              className="bg-[#2E3442] border border-white/20 text-white text-sm font-semibold px-5 py-2.5 rounded-full hover:bg-white/15 transition-colors"
+            >
+              Home
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen flex flex-col bg-[#1C2029] text-white tracking-[0.015em] antialiased">
       {/* Sticky Header */}
       <header className="sticky top-0 z-40 bg-[#242934]/95 backdrop-blur-md border-b border-white/15 shadow-md">
-        <div className="max-w-3xl mx-auto px-4 h-16 flex items-center justify-between gap-2">
+        <div className="max-w-3xl mx-auto px-3 sm:px-4 h-16 flex items-center justify-between gap-2">
           <Link href="/" className="flex items-center gap-2.5 min-w-0">
             <img
               src="/logo.png?v=3"
@@ -224,21 +342,33 @@ export default function RiderPage() {
             </div>
           </Link>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={fetchOrders}
               className="bg-[#2E3442] border border-white/20 text-white p-2.5 rounded-full hover:border-[#FFD43B] transition-colors cursor-pointer"
               title="Refresh Orders"
+              aria-label="Refresh Orders"
             >
               <RefreshCw className="w-4 h-4 text-[#FFD43B]" />
             </button>
             <Link
+              href="/"
+              className="flex items-center gap-1.5 bg-[#2E3442] hover:bg-white/15 border border-white/20 text-xs font-bold text-white p-2.5 sm:px-3.5 sm:py-2 rounded-full transition-colors"
+              title="Go to Home Page"
+              aria-label="Go to Home Page"
+            >
+              <Home className="w-4 h-4 text-[#FFD43B]" />
+              <span className="hidden sm:inline">Home</span>
+            </Link>
+            <Link
               href="/owner"
-              className="flex items-center gap-1.5 bg-[#2E3442] hover:bg-white/15 border border-white/20 text-xs font-bold text-white px-3.5 py-2 rounded-full transition-colors"
+              className="flex items-center gap-1.5 bg-[#2E3442] hover:bg-white/15 border border-white/20 text-xs font-bold text-white p-2.5 sm:px-3.5 sm:py-2 rounded-full transition-colors"
+              title="Kitchen"
+              aria-label="Kitchen"
             >
               <ChefHat className="w-4 h-4 text-[#FF8A50]" />
-              <span>Kitchen</span>
+              <span className="hidden sm:inline">Kitchen</span>
             </Link>
           </div>
         </div>
@@ -292,9 +422,13 @@ export default function RiderPage() {
           </div>
         ) : (
           orders.map((order) => {
-            const waNumber = formatWhatsAppNumber(order.customer_phone);
+            const isMine =
+              order.status === "picked_up" && order.rider_id === userId;
+            const d = details[order.id];
+            const fullName = d?.customer_name || order.customer_name || "";
+            const waNumber = formatWhatsAppNumber(d?.customer_phone ?? null);
             const waMessage = encodeURIComponent(
-              `Salam ${order.customer_name || ""}, I am ${
+              `Salam ${fullName}, I am ${
                 riderName || "your SP Food rider"
               }. I am on the way with your order #${order.id.slice(
                 0,
@@ -343,11 +477,25 @@ export default function RiderPage() {
                     <MapPin className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
                     <div>
                       <p className="text-[11px] uppercase tracking-wider text-emerald-300 font-bold">
-                        Deliver To — {order.customer_name || "Customer"}
+                        Deliver To — {fullName || "Customer"}
                       </p>
-                      <p className="text-slate-100 mt-0.5">
-                        {order.delivery_address}
-                      </p>
+                      {isMine ? (
+                        <p className="text-slate-100 mt-0.5">
+                          {d?.delivery_address || "Address not available"}
+                        </p>
+                      ) : (
+                        <>
+                          <p className="text-slate-100 mt-0.5">
+                            {order.delivery_area
+                              ? `Area: ${order.delivery_area}`
+                              : "Area not listed"}
+                          </p>
+                          <p className="text-xs text-slate-300 mt-1 flex items-center gap-1">
+                            <Lock className="w-3 h-3" />
+                            Full address &amp; phone unlock after you accept
+                          </p>
+                        </>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -363,11 +511,11 @@ export default function RiderPage() {
                   </span>
                 </div>
 
-                {/* Call & WhatsApp Buttons */}
-                {order.customer_phone && (
+                {/* Call & WhatsApp Buttons (only after accepting) */}
+                {isMine && d?.customer_phone && (
                   <div className="grid grid-cols-2 gap-2.5">
                     <a
-                      href={`tel:${order.customer_phone}`}
+                      href={`tel:${d.customer_phone}`}
                       className="flex items-center justify-center gap-2 bg-[#2E3442] hover:bg-white/15 border border-white/20 text-white text-xs font-bold py-2.5 rounded-xl transition-colors"
                     >
                       <Phone className="w-4 h-4 text-[#FFD43B]" />

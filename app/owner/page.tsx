@@ -1,3 +1,4 @@
+// FILE: app/owner/page.tsx
 "use client";
 
 import { useEffect, useState, useCallback, useMemo } from "react";
@@ -19,12 +20,17 @@ import {
   RefreshCw,
   MapPin,
   Phone,
+  Bike,
+  MessageCircle,
   Banknote,
   TrendingUp,
   ShoppingBag,
   Wallet,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+
+// Set this to your SP Food support WhatsApp number (international format, no + or spaces)
+const SUPPORT_WHATSAPP = "923000000000";
 
 interface OwnerRestaurant {
   id: string;
@@ -42,6 +48,7 @@ interface OwnerRestaurant {
   is_open?: boolean | null;
 }
 
+// Restaurants no longer receive the customer's phone or full address.
 interface KitchenOrder {
   id: string;
   status:
@@ -52,12 +59,13 @@ interface KitchenOrder {
     | "delivered"
     | "cancelled"
     | string;
-  customer_name: string | null;
-  customer_phone: string | null;
-  delivery_address: string;
+  customer_name: string | null; // first name only
   total_amount: number;
   created_at: string;
   restaurant_id: string;
+  delivery_area?: string | null;
+  rider_name?: string | null;
+  rider_phone?: string | null;
   payment_method?: string | null;
   payment_status?: string | null;
   payment_reference?: string | null;
@@ -112,8 +120,8 @@ export default function OwnerPortalPage() {
     const supabase = createClient();
 
     const coreCols =
-      "id, status, customer_name, customer_phone, delivery_address, total_amount, created_at, restaurant_id";
-    const fullCols = `${coreCols}, payment_method, payment_status, payment_reference`;
+      "id, status, customer_name, total_amount, created_at, restaurant_id";
+    const fullCols = `${coreCols}, delivery_area, rider_name, rider_phone, payment_method, payment_status, payment_reference`;
 
     let query = supabase
       .from("orders")
@@ -124,7 +132,19 @@ export default function OwnerPortalPage() {
       query = query.eq("restaurant_id", restaurantId);
     }
 
-    let { data, error } = await query;
+    // NOTE: `data` is intentionally typed as `any` here. The first query
+    // (fullCols) and the fallback query (coreCols) select different sets of
+    // columns, so Supabase infers two different row shapes for them. Without
+    // this explicit `any`, TypeScript locks `data` to the first (wider) shape
+    // and then rejects the fallback assignment, which only has the narrower
+    // shape. We already cast the final result to KitchenOrder[] below, so
+    // this loses no real type safety.
+    let data: any;
+    let error: { message: string } | null;
+
+    const result = await query;
+    data = result.data;
+    error = result.error;
 
     if (error && error.message.includes("column")) {
       let fallbackQuery = supabase
@@ -142,7 +162,7 @@ export default function OwnerPortalPage() {
     }
 
     if (!error && data) {
-      setOrders(data as KitchenOrder[]);
+      setOrders(data as unknown as KitchenOrder[]);
     }
   }, []);
 
@@ -161,7 +181,7 @@ export default function OwnerPortalPage() {
       .from("profiles")
       .select("role")
       .eq("id", user.id)
-      .single();
+      .maybeSingle();
 
     if (profile?.role !== "owner" && profile?.role !== "admin") {
       setStatus("unauthorized");
@@ -618,6 +638,22 @@ export default function OwnerPortalPage() {
             </div>
           </div>
 
+          <div className="flex flex-wrap items-center justify-between gap-2 bg-[#FAF7F2] border border-stone-200 rounded-xl px-4 py-2.5 text-xs text-zinc-700">
+            <span>
+              For privacy, customer phone numbers and addresses are shared only
+              with the delivery rider.
+            </span>
+            <a
+              href={`https://wa.me/${SUPPORT_WHATSAPP}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 font-bold text-[#D94E1F] hover:underline"
+            >
+              <MessageCircle className="w-3.5 h-3.5" />
+              Need to reach a customer? Contact SP Food support
+            </a>
+          </div>
+
           {displayedOrders.length === 0 ? (
             <div className="bg-[#FAF7F2] border border-stone-200 rounded-xl p-6 text-center space-y-1">
               <p className="text-sm font-bold text-zinc-900">
@@ -667,18 +703,30 @@ export default function OwnerPortalPage() {
 
                       <p className="text-xs font-semibold text-zinc-900">
                         {order.customer_name || "Customer"}
-                        {order.customer_phone && (
-                          <span className="inline-flex items-center gap-1 text-zinc-600 font-normal ml-2">
-                            <Phone className="w-3 h-3 text-[#D94E1F]" />
-                            {order.customer_phone}
-                          </span>
-                        )}
                       </p>
 
-                      <p className="text-xs text-zinc-600 flex items-center gap-1">
-                        <MapPin className="w-3.5 h-3.5 text-[#D94E1F] shrink-0" />
-                        {order.delivery_address}
-                      </p>
+                      {order.delivery_area && (
+                        <p className="text-xs text-zinc-600 flex items-center gap-1">
+                          <MapPin className="w-3.5 h-3.5 text-[#D94E1F] shrink-0" />
+                          {order.delivery_area}
+                        </p>
+                      )}
+
+                      {order.rider_name && (
+                        <p className="text-xs text-zinc-600 flex flex-wrap items-center gap-1">
+                          <Bike className="w-3.5 h-3.5 text-[#D94E1F] shrink-0" />
+                          Rider: {order.rider_name}
+                          {order.rider_phone && (
+                            <a
+                              href={`tel:${order.rider_phone}`}
+                              className="inline-flex items-center gap-1 text-zinc-800 font-semibold ml-1 hover:underline"
+                            >
+                              <Phone className="w-3 h-3 text-[#D94E1F]" />
+                              {order.rider_phone}
+                            </a>
+                          )}
+                        </p>
+                      )}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 shrink-0">

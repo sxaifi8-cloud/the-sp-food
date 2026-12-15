@@ -39,6 +39,7 @@ import {
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { FAISALABAD_AREAS } from "@/data/areas";
+import RiderApplicationsPanel from "./RiderApplicationsPanel";
 
 interface SuperOrderItem {
   id: string;
@@ -152,6 +153,13 @@ const STATUS_BADGE: Record<SuperOrder["status"], string> = {
   cancelled: "bg-rose-100 text-rose-900 border-rose-300",
 };
 
+/* Forces readable text on coloured buttons even if a global stylesheet
+   overrides button/link text colour. */
+const SA_BUTTON_CSS = `
+.sa-root .sa-on-dark,
+.sa-root .sa-on-dark * { color: #ffffff !important; }
+`;
+
 async function compressImageFile(file: File): Promise<Blob> {
   return new Promise((resolve) => {
     const img = new Image();
@@ -191,6 +199,7 @@ export default function SuperAdminPage() {
     PartnerRequestRecord[]
   >([]);
   const [openComplaintsCount, setOpenComplaintsCount] = useState<number>(0);
+  const [pendingRiderApps, setPendingRiderApps] = useState<number>(0);
   const [loading, setLoading] = useState(true);
 
   // Archived Filter & Restaurant Action State
@@ -1083,7 +1092,8 @@ export default function SuperAdminPage() {
 
   if (authState === "unauthorized") {
     return (
-      <div className="min-h-screen bg-[#FAF7F2] text-zinc-900 flex items-center justify-center px-4 tracking-[0.01em]">
+      <div className="sa-root min-h-screen bg-[#FAF7F2] text-zinc-900 flex items-center justify-center px-4 tracking-[0.01em]">
+        <style>{SA_BUTTON_CSS}</style>
         <div className="max-w-md w-full bg-white border border-stone-200 rounded-2xl p-8 text-center space-y-4 shadow-sm">
           <ShieldAlert className="w-12 h-12 text-[#D94E1F] mx-auto" />
           <h1 className="text-xl font-extrabold text-zinc-900">
@@ -1096,7 +1106,7 @@ export default function SuperAdminPage() {
           <div className="flex items-center justify-center gap-3 pt-2">
             <Link
               href="/login"
-              className="bg-[#D94E1F] hover:bg-[#BD3F14] text-white text-sm font-bold px-5 py-2.5 rounded-full transition-colors"
+              className="bg-[#D94E1F] hover:bg-[#BD3F14] text-white text-sm font-bold px-5 py-2.5 rounded-full transition-colors sa-on-dark"
             >
               Sign In
             </Link>
@@ -1113,10 +1123,11 @@ export default function SuperAdminPage() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#FAF7F2] text-zinc-900 tracking-[0.01em] antialiased">
+    <div className="sa-root min-h-screen flex flex-col bg-[#FAF7F2] text-zinc-900 tracking-[0.01em] antialiased">
+      <style>{SA_BUTTON_CSS}</style>
       {/* Sticky Top Header */}
       <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-stone-200/90 shadow-xs">
-        <div className="max-w-7xl mx-auto px-4 h-16 flex items-center justify-between gap-3">
+        <div className="max-w-7xl mx-auto px-3 sm:px-4 py-2 lg:py-0 lg:h-16 flex flex-wrap lg:flex-nowrap items-center justify-between gap-x-3 gap-y-2">
           <Link href="/" className="flex items-center gap-2.5 min-w-0">
             <img
               src="/logo.png?v=3"
@@ -1128,7 +1139,7 @@ export default function SuperAdminPage() {
                 <span className="font-extrabold text-base sm:text-lg text-zinc-900 truncate">
                   The SP Food
                 </span>
-                <span className="text-[10px] font-extrabold uppercase tracking-wider bg-[#D94E1F] text-white px-2 py-0.5 rounded-full shrink-0">
+                <span className="text-[10px] font-extrabold uppercase tracking-wider bg-[#D94E1F] text-white px-2 py-0.5 rounded-full shrink-0 sa-on-dark">
                   Super Admin
                 </span>
               </div>
@@ -1138,23 +1149,35 @@ export default function SuperAdminPage() {
             </div>
           </Link>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2 w-full lg:w-auto overflow-x-auto lg:overflow-visible pb-1 lg:pb-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [&>*]:shrink-0 [&>*]:whitespace-nowrap">
             <button
               type="button"
               onClick={fetchDashboardData}
               className="flex items-center gap-1.5 bg-[#F3EFE6] hover:bg-stone-200/80 border border-stone-300 text-xs font-bold text-zinc-800 px-3 py-2 rounded-full transition-colors cursor-pointer"
             >
               <RefreshCw className="w-3.5 h-3.5 text-[#D94E1F]" />
-              <span className="hidden sm:inline">Refresh</span>
+              <span>Refresh</span>
             </button>
+            <a
+              href="#rider-applications"
+              className="flex items-center gap-1.5 bg-[#F3EFE6] hover:bg-stone-200/80 border border-stone-300 text-xs font-bold text-zinc-800 px-3 py-2 rounded-full transition-colors"
+            >
+              <Bike className="w-3.5 h-3.5 text-[#D94E1F]" />
+              <span>Rider Apps</span>
+              {pendingRiderApps > 0 && (
+                <span className="bg-rose-600 text-white text-[10px] font-extrabold px-1.5 py-0.5 rounded-full leading-none sa-on-dark">
+                  {pendingRiderApps}
+                </span>
+              )}
+            </a>
             <Link
               href="/super-admin/complaints"
               className="flex items-center gap-1.5 bg-[#F3EFE6] hover:bg-stone-200/80 border border-stone-300 text-xs font-bold text-zinc-800 px-3 py-2 rounded-full transition-colors"
             >
               <AlertTriangle className="w-3.5 h-3.5 text-amber-700" />
-              <span className="hidden md:inline">Complaints</span>
+              <span>Complaints</span>
               {openComplaintsCount > 0 && (
-                <span className="bg-rose-600 text-white text-[10px] font-extrabold px-1.5 py-0.5 rounded-full leading-none">
+                <span className="bg-rose-600 text-white text-[10px] font-extrabold px-1.5 py-0.5 rounded-full leading-none sa-on-dark">
                   {openComplaintsCount}
                 </span>
               )}
@@ -1164,18 +1187,18 @@ export default function SuperAdminPage() {
               className="flex items-center gap-1.5 bg-[#F3EFE6] hover:bg-stone-200/80 border border-stone-300 text-xs font-bold text-zinc-800 px-3 py-2 rounded-full transition-colors"
             >
               <ChefHat className="w-3.5 h-3.5 text-[#D94E1F]" />
-              <span className="hidden md:inline">Kitchen</span>
+              <span>Kitchen</span>
             </Link>
             <Link
               href="/rider"
               className="flex items-center gap-1.5 bg-[#F3EFE6] hover:bg-stone-200/80 border border-stone-300 text-xs font-bold text-zinc-800 px-3 py-2 rounded-full transition-colors"
             >
               <Bike className="w-3.5 h-3.5 text-sky-700" />
-              <span className="hidden md:inline">Riders</span>
+              <span>Riders</span>
             </Link>
             <Link
               href="/"
-              className="hidden lg:flex items-center gap-1.5 bg-[#F3EFE6] hover:bg-stone-200/80 border border-stone-300 text-xs font-bold text-zinc-800 px-3 py-2 rounded-full transition-colors"
+              className="flex items-center gap-1.5 bg-[#F3EFE6] hover:bg-stone-200/80 border border-stone-300 text-xs font-bold text-zinc-800 px-3 py-2 rounded-full transition-colors"
             >
               <Flame className="w-3.5 h-3.5 text-[#D94E1F]" />
               Storefront
@@ -1192,7 +1215,7 @@ export default function SuperAdminPage() {
         </div>
       </header>
 
-      <main className="max-w-7xl mx-auto px-4 py-6 w-full space-y-6 flex-1">
+      <main className="max-w-7xl mx-auto px-3 sm:px-4 py-4 sm:py-6 w-full space-y-5 sm:space-y-6 flex-1">
         {/* Global Command Search Bar */}
         <section className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
           <div className="relative flex-1">
@@ -1201,8 +1224,8 @@ export default function SuperAdminPage() {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search restaurants, owner name, email, phone (0300...), zone, rider, or order #ID..."
-              className="w-full bg-white border border-stone-300 focus:border-[#D94E1F] rounded-2xl pl-11 pr-10 py-3 text-sm text-zinc-900 placeholder:text-zinc-400 outline-none shadow-2xs transition-colors"
+              placeholder="Search restaurants, owners, phones, zones, riders, orders..."
+              className="w-full bg-white border border-stone-300 focus:border-[#D94E1F] rounded-2xl pl-11 pr-10 py-3 text-base sm:text-sm text-zinc-900 placeholder:text-zinc-400 outline-none shadow-2xs transition-colors"
             />
             {searchQuery && (
               <button
@@ -1218,7 +1241,7 @@ export default function SuperAdminPage() {
           <button
             type="button"
             onClick={openCreateDrawer}
-            className="inline-flex items-center justify-center gap-2 bg-[#D94E1F] hover:bg-[#BD3F14] text-white text-xs sm:text-sm font-extrabold px-5 py-3 rounded-2xl shadow-sm shrink-0 transition-colors cursor-pointer"
+            className="inline-flex items-center justify-center gap-2 bg-[#D94E1F] hover:bg-[#BD3F14] text-white text-xs sm:text-sm font-extrabold px-5 py-3 rounded-2xl shadow-sm shrink-0 transition-colors cursor-pointer sa-on-dark"
           >
             <Plus className="w-4 h-4" />
             Add Restaurant
@@ -1226,12 +1249,12 @@ export default function SuperAdminPage() {
         </section>
 
         {/* KPI Summary Strip */}
-        <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <section className="grid grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4">
           <div className="bg-white border border-stone-200/90 rounded-2xl p-4 shadow-2xs">
             <p className="text-xs font-semibold text-zinc-600">
               Delivered Revenue
             </p>
-            <p className="text-2xl font-extrabold text-emerald-700 mt-1">
+            <p className="text-xl sm:text-2xl font-extrabold text-emerald-700 mt-1">
               Rs. {totalRevenue.toLocaleString()}
             </p>
           </div>
@@ -1263,6 +1286,21 @@ export default function SuperAdminPage() {
               {pendingRequests.length}
             </p>
           </div>
+          <a
+            href="#rider-applications"
+            className={`block col-span-2 lg:col-span-1 bg-white border rounded-2xl p-4 shadow-2xs transition-colors hover:border-[#D94E1F] ${
+              pendingRiderApps > 0
+                ? "border-[#D94E1F]/50 bg-orange-50/40"
+                : "border-stone-200/90"
+            }`}
+          >
+            <p className="text-xs font-semibold text-zinc-600">
+              Pending Rider Apps
+            </p>
+            <p className="text-2xl font-extrabold text-[#D94E1F] mt-1">
+              {pendingRiderApps}
+            </p>
+          </a>
         </section>
 
         {/* PARTNER KITCHEN APPLICATIONS (partner_requests) */}
@@ -1305,7 +1343,7 @@ export default function SuperAdminPage() {
             </div>
           )}
 
-          <div className="p-5">
+          <div className="p-3 sm:p-5">
             {filteredRequests.length === 0 ? (
               <div className="bg-[#FAF7F2] border border-stone-200 rounded-xl p-6 text-center text-xs font-medium text-zinc-600">
                 No kitchen partner applications found.
@@ -1353,7 +1391,7 @@ export default function SuperAdminPage() {
                               {req.area}, Faisalabad • {req.cuisine}
                             </span>
                             {req.discount_percent > 0 && (
-                              <span className="text-[11px] font-extrabold bg-[#D94E1F] text-white px-2 py-0.5 rounded-full">
+                              <span className="text-[11px] font-extrabold bg-[#D94E1F] text-white px-2 py-0.5 rounded-full sa-on-dark">
                                 {req.discount_percent}% OFF
                               </span>
                             )}
@@ -1366,9 +1404,7 @@ export default function SuperAdminPage() {
                                 {req.owner_name}
                               </strong>
                             </span>
-                            <span className="inline-flex items-center gap-1">
-                              <Mail className="w-3.5 h-3.5 text-[#D94E1F]" />
-                              {req.owner_email}
+                            <span className="inline-flex items-center gap-1 break-all"> <Mail className="w-3.5 h-3.5 text-[#D94E1F] shrink-0" /> {req.owner_email}
                             </span>
                             <span className="inline-flex items-center gap-1">
                               <Phone className="w-3.5 h-3.5 text-emerald-700" />
@@ -1390,13 +1426,13 @@ export default function SuperAdminPage() {
                         </div>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <div className="flex flex-wrap items-center gap-2 lg:shrink-0">
                         {req.status !== "approved" && (
                           <button
                             type="button"
                             disabled={isBusy}
                             onClick={() => handleApproveAndPromote(req)}
-                            className="inline-flex items-center gap-1.5 bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white text-xs font-extrabold px-4 py-2.5 rounded-xl transition-colors cursor-pointer"
+                            className="inline-flex items-center justify-center w-full sm:w-auto gap-1.5 bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white text-xs font-extrabold px-4 py-3 sm:py-2.5 rounded-xl transition-colors cursor-pointer sa-on-dark"
                           >
                             <CheckCircle2 className="w-4 h-4" />
                             {isBusy
@@ -1434,6 +1470,12 @@ export default function SuperAdminPage() {
           </div>
         </section>
 
+        {/* RIDER APPLICATIONS (rider_applications, from /careers) */}
+        <RiderApplicationsPanel
+          searchQuery={searchQuery}
+          onPendingCountChange={setPendingRiderApps}
+        />
+
         {/* Delayed Orders Action Alert */}
         {delayedOrders.length > 0 && (
           <section className="bg-rose-50 border border-rose-300 rounded-2xl p-5 space-y-4">
@@ -1454,7 +1496,7 @@ export default function SuperAdminPage() {
                     onClick={() => setSelectedOrder(dOrder)}
                     className="cursor-pointer bg-white border border-rose-200 hover:border-[#D94E1F] rounded-xl p-4 space-y-3 transition-colors"
                   >
-                    <div className="flex items-center justify-between text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                       <span className="font-bold text-zinc-900">
                         {dOrder.restaurants?.name} • #{dOrder.id.slice(0, 6)}
                       </span>
@@ -1540,16 +1582,24 @@ export default function SuperAdminPage() {
                 <button
                   type="button"
                   onClick={() => setShowArchived((prev) => !prev)}
+                  aria-pressed={showArchived}
                   className={`inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-full border transition-colors cursor-pointer ${
                     showArchived
-                      ? "bg-zinc-900 text-white border-zinc-900"
-                      : "bg-white hover:bg-stone-100 text-zinc-800 border-stone-300"
+                      ? "bg-[#D94E1F] border-[#D94E1F]"
+                      : "bg-white hover:bg-stone-100 border-stone-300"
                   }`}
                 >
-                  <Archive className="w-3.5 h-3.5" />
-                  {showArchived
-                    ? `Hide Archived (${archivedCount})`
-                    : `Show Archived (${archivedCount})`}
+                  <Archive
+                    className="w-3.5 h-3.5"
+                    style={{ color: showArchived ? "#ffffff" : "#27272a" }}
+                  />
+                  <span
+                    style={{ color: showArchived ? "#ffffff" : "#27272a" }}
+                  >
+                    {showArchived
+                      ? `Hide Archived (${archivedCount})`
+                      : `Show Archived (${archivedCount})`}
+                  </span>
                 </button>
               )}
 
@@ -1577,7 +1627,189 @@ export default function SuperAdminPage() {
             </div>
           )}
 
-          <div className="overflow-x-auto">
+          <div className="md:hidden divide-y divide-stone-200/80">
+            {enrichedRestaurants.length === 0 ? (
+              <p className="py-8 px-4 text-center text-sm text-zinc-600 font-medium">
+                No restaurants match &ldquo;{searchQuery}&rdquo;.
+              </p>
+            ) : (
+              enrichedRestaurants.map((rest) => {
+                const isBusy = restaurantActionId === rest.id;
+                const { ownerProfile } = rest;
+                return (
+                  <div
+                    key={`m-${rest.id}`}
+                    onClick={() => openEditDrawer(rest)}
+                    className={`p-4 space-y-3 cursor-pointer ${
+                      rest.isArchivedEffective
+                        ? "bg-stone-100/80 opacity-80"
+                        : selectedRestaurantId === rest.id
+                        ? "bg-orange-50/80"
+                        : ""
+                    }`}
+                  >
+                    <div className="flex items-start gap-3">
+                      <div className="w-12 h-12 rounded-xl bg-[#F3EFE6] border border-stone-200 overflow-hidden shrink-0">
+                        {rest.image_url ? (
+                          <img
+                            src={rest.image_url}
+                            alt={rest.name}
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <div className="w-full h-full flex items-center justify-center text-[#D94E1F]">
+                            <Store className="w-5 h-5" />
+                          </div>
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="font-bold text-zinc-900 text-sm truncate">
+                          {rest.name}
+                        </p>
+                        <p className="text-[11px] text-zinc-600 truncate">
+                          {rest.cuisine} • {rest.totalOrders} orders
+                        </p>
+                        <p className="text-[11px] text-zinc-700 mt-0.5 inline-flex items-center gap-1">
+                          <MapPin className="w-3 h-3 text-[#D94E1F] shrink-0" />
+                          <span className="truncate">{rest.area}</span>
+                        </p>
+                      </div>
+                      <p className="text-sm font-extrabold text-emerald-700 shrink-0">
+                        Rs. {rest.revenue.toLocaleString()}
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {rest.isArchivedEffective ? (
+                        <span className="bg-stone-200 text-stone-800 border border-stone-300 font-bold px-2.5 py-0.5 rounded-full text-[10px]">
+                          Archived
+                        </span>
+                      ) : rest.isOpenEffective ? (
+                        <span className="bg-emerald-100 text-emerald-900 border border-emerald-300 font-bold px-2.5 py-0.5 rounded-full text-[10px]">
+                          Open
+                        </span>
+                      ) : (
+                        <span className="bg-zinc-200 text-zinc-800 border border-zinc-300 font-bold px-2.5 py-0.5 rounded-full text-[10px]">
+                          Closed
+                        </span>
+                      )}
+                      {!rest.isArchivedEffective &&
+                        (rest.delayedCount > 0 ? (
+                          <span className="bg-rose-100 text-rose-900 border border-rose-300 font-bold px-2.5 py-0.5 rounded-full text-[10px]">
+                            {rest.delayedCount} Delayed
+                          </span>
+                        ) : (
+                          <span className="bg-sky-50 text-sky-900 border border-sky-200 font-semibold px-2.5 py-0.5 rounded-full text-[10px]">
+                            On Time
+                          </span>
+                        ))}
+                      <span className="text-[11px] text-zinc-700 font-medium">
+                        {rest.delivery_time}
+                      </span>
+                      {rest.discount_percent > 0 && (
+                        <span className="bg-[#D94E1F] text-white font-extrabold px-2 py-0.5 rounded-full text-[10px] sa-on-dark">
+                          {rest.discount_percent}% OFF
+                        </span>
+                      )}
+                    </div>
+
+                    <div
+                      className="bg-[#FAF7F2] border border-stone-200 rounded-xl p-3 space-y-1 text-xs"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <p className="font-bold text-zinc-900 flex items-center gap-1">
+                        <User className="w-3.5 h-3.5 text-[#D94E1F] shrink-0" />
+                        <span>{ownerProfile.ownerName}</span>
+                      </p>
+                      {ownerProfile.ownerEmail ? (
+                        <p className="text-[11px] text-zinc-700 break-all">
+                          {ownerProfile.ownerEmail}
+                        </p>
+                      ) : (
+                        <p className="text-[11px] text-zinc-400 italic">
+                          No email on file
+                        </p>
+                      )}
+                      {ownerProfile.ownerPhone && (
+                        <a
+                          href={`tel:${ownerProfile.ownerPhone}`}
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700"
+                        >
+                          <Phone className="w-3 h-3 shrink-0" />
+                          {ownerProfile.ownerPhone}
+                        </a>
+                      )}
+                      {ownerProfile.streetAddress && (
+                        <p className="text-[11px] text-zinc-600">
+                          {ownerProfile.streetAddress}
+                        </p>
+                      )}
+                    </div>
+
+                    <div
+                      className="grid grid-cols-3 gap-2"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => openEditDrawer(rest)}
+                        className="inline-flex items-center justify-center gap-1 min-h-[40px] bg-white hover:bg-[#F3EFE6] border border-stone-300 text-zinc-900 text-xs font-bold rounded-lg cursor-pointer"
+                      >
+                        <Pencil className="w-3.5 h-3.5 text-[#D94E1F]" />
+                        Edit
+                      </button>
+
+                      {rest.isArchivedEffective ? (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={(e) => handleRestoreRestaurant(rest, e)}
+                          className="col-span-2 inline-flex items-center justify-center gap-1 min-h-[40px] bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 text-emerald-950 text-xs font-bold rounded-lg cursor-pointer disabled:opacity-50"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          Restore
+                        </button>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={(e) => handleToggleRestaurantOpen(rest, e)}
+                            className={`inline-flex items-center justify-center gap-1 min-h-[40px] border text-xs font-bold rounded-lg cursor-pointer disabled:opacity-50 ${
+                              rest.isOpenEffective
+                                ? "bg-amber-50 hover:bg-amber-100 border-amber-300 text-amber-950"
+                                : "bg-emerald-50 hover:bg-emerald-100 border-emerald-300 text-emerald-950"
+                            }`}
+                          >
+                            <Power className="w-3.5 h-3.5" />
+                            {rest.isOpenEffective ? "Close" : "Open"}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={(e) =>
+                              handleDeleteOrArchiveRestaurant(
+                                rest,
+                                rest.totalOrders,
+                                e
+                              )
+                            }
+                            className="inline-flex items-center justify-center gap-1 min-h-[40px] bg-white hover:bg-rose-50 border border-stone-300 hover:border-rose-300 text-rose-700 text-xs font-bold rounded-lg cursor-pointer disabled:opacity-50"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            {rest.totalOrders > 0 ? "Archive" : "Delete"}
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="bg-[#F3EFE6] border-b border-stone-200 text-zinc-700 uppercase tracking-wider text-[11px]">
@@ -1699,7 +1931,7 @@ export default function SuperAdminPage() {
                               {rest.delivery_time}
                             </span>
                             {rest.discount_percent > 0 && (
-                              <span className="bg-[#D94E1F] text-white font-extrabold px-2 py-0.5 rounded-full text-[10px]">
+                              <span className="bg-[#D94E1F] text-white font-extrabold px-2 py-0.5 rounded-full text-[10px] sa-on-dark">
                                 {rest.discount_percent}% OFF
                               </span>
                             )}
@@ -1842,12 +2074,12 @@ export default function SuperAdminPage() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <div className="flex items-center gap-1.5 bg-white border border-stone-300 rounded-xl px-3 py-1.5 text-xs">
+              <div className="flex items-center gap-1.5 bg-white border border-stone-300 rounded-xl px-3 py-2.5 sm:py-1.5 text-xs w-full sm:w-auto">
                 <SlidersHorizontal className="w-3.5 h-3.5 text-[#D94E1F]" />
                 <select
                   value={selectedRestaurantId}
                   onChange={(e) => setSelectedRestaurantId(e.target.value)}
-                  className="[color-scheme:light] bg-white text-zinc-900 font-semibold outline-none cursor-pointer"
+                  className="[color-scheme:light] bg-white text-zinc-900 font-semibold outline-none cursor-pointer w-full sm:w-auto min-w-0"
                 >
                   <option value="all" className="bg-white text-zinc-900">
                     All Restaurants
@@ -1867,7 +2099,7 @@ export default function SuperAdminPage() {
               <select
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
-                className="[color-scheme:light] bg-white border border-stone-300 rounded-xl px-3 py-1.5 text-xs text-zinc-900 font-semibold outline-none cursor-pointer"
+                className="[color-scheme:light] bg-white border border-stone-300 rounded-xl px-3 py-2.5 sm:py-1.5 text-xs text-zinc-900 font-semibold outline-none cursor-pointer w-full sm:w-auto"
               >
                 <option value="all" className="bg-white text-zinc-900">
                   All Statuses
@@ -1898,7 +2130,7 @@ export default function SuperAdminPage() {
               <button
                 type="button"
                 onClick={exportCsv}
-                className="inline-flex items-center gap-1.5 bg-white hover:bg-[#F3EFE6] border border-stone-300 text-xs font-bold text-zinc-900 px-3 py-1.5 rounded-xl transition-colors cursor-pointer"
+                className="inline-flex items-center justify-center gap-1.5 bg-white hover:bg-[#F3EFE6] border border-stone-300 text-xs font-bold text-zinc-900 px-3 py-2.5 sm:py-1.5 rounded-xl transition-colors cursor-pointer w-full sm:w-auto"
               >
                 <Download className="w-3.5 h-3.5 text-[#D94E1F]" />
                 Export CSV
@@ -1906,12 +2138,89 @@ export default function SuperAdminPage() {
             </div>
           </div>
 
+          {!loading && (
+            <div className="md:hidden divide-y divide-stone-200/80">
+              {filteredOrders.length === 0 ? (
+                <p className="py-8 px-4 text-center text-sm text-zinc-600 font-medium">
+                  No order records match your current search or filter.
+                </p>
+              ) : (
+                filteredOrders.map((o) => {
+                  const mins = getElapsedMins(o.created_at);
+                  const delayed = isOrderDelayed(o);
+                  return (
+                    <div
+                      key={`m-${o.id}`}
+                      onClick={() => setSelectedOrder(o)}
+                      className="p-4 space-y-2 cursor-pointer active:bg-[#FAF7F2]"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono text-xs font-extrabold text-[#D94E1F]">
+                          #{o.id.slice(0, 8)}
+                        </span>
+                        <span
+                          className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase border ${
+                            delayed
+                              ? "bg-rose-100 text-rose-900 border-rose-300"
+                              : STATUS_BADGE[o.status]
+                          }`}
+                        >
+                          {o.status.replace("_", " ")}
+                        </span>
+                      </div>
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="font-bold text-zinc-900 text-sm truncate">
+                            {o.customer_name || "Guest"}
+                          </p>
+                          <p className="text-xs text-zinc-600">
+                            {o.customer_phone || "—"}
+                          </p>
+                          <p className="text-xs text-zinc-700 mt-1">
+                            {o.restaurants?.name || "—"} •{" "}
+                            {o.delivery_area || "Faisalabad"}
+                          </p>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <p className="font-extrabold text-zinc-900 text-sm">
+                            Rs. {o.total_amount.toLocaleString()}
+                          </p>
+                          <p
+                            className={`text-xs ${
+                              delayed
+                                ? "text-rose-700 font-extrabold"
+                                : "text-zinc-600"
+                            }`}
+                          >
+                            {mins}m ago
+                          </p>
+                        </div>
+                      </div>
+                      <p className="text-xs text-zinc-700">
+                        Rider:{" "}
+                        {o.rider_name ? (
+                          <strong className="text-sky-800 capitalize">
+                            {o.rider_name}
+                          </strong>
+                        ) : (
+                          <span className="text-zinc-500 italic">
+                            Unassigned
+                          </span>
+                        )}
+                      </p>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          )}
+
           {loading ? (
             <div className="p-6">
               <div className="h-40 rounded-xl bg-[#F3EFE6] animate-pulse" />
             </div>
           ) : (
-            <div className="overflow-x-auto">
+            <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className="bg-[#F3EFE6] border-b border-stone-200 text-zinc-700 uppercase tracking-wider text-[11px]">
@@ -2023,7 +2332,7 @@ export default function SuperAdminPage() {
           onClick={() => setSelectedOrder(null)}
         >
           <div
-            className="w-full max-w-lg bg-white border border-stone-200 rounded-2xl p-6 space-y-5 shadow-2xl max-h-[90vh] overflow-y-auto text-zinc-900"
+            className="w-full max-w-lg bg-white border border-stone-200 rounded-2xl p-4 sm:p-6 space-y-5 shadow-2xl max-h-[92dvh] overflow-y-auto text-zinc-900"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-3 border-b border-stone-200 pb-4">
@@ -2203,7 +2512,7 @@ export default function SuperAdminPage() {
                 <Link
                   href={`/order/${selectedOrder.id}`}
                   target="_blank"
-                  className="inline-flex items-center gap-1.5 bg-[#D94E1F] hover:bg-[#BD3F14] text-white text-xs font-bold px-4 py-2 rounded-xl"
+                  className="inline-flex items-center gap-1.5 bg-[#D94E1F] hover:bg-[#BD3F14] text-white text-xs font-bold px-4 py-2 rounded-xl sa-on-dark"
                 >
                   Live Map Tracker <ExternalLink className="w-3.5 h-3.5" />
                 </Link>
@@ -2220,7 +2529,7 @@ export default function SuperAdminPage() {
           onClick={() => setDrawerOpen(false)}
         >
           <div
-            className="w-full max-w-lg bg-white border-l border-stone-200 h-full overflow-y-auto p-6 flex flex-col justify-between shadow-2xl text-zinc-900"
+            className="w-full max-w-lg bg-white border-l border-stone-200 h-full overflow-y-auto p-4 sm:p-6 flex flex-col justify-between shadow-2xl text-zinc-900"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="space-y-5">
@@ -2405,7 +2714,7 @@ export default function SuperAdminPage() {
                             onClick={() => setFormArea(zone)}
                             className={`text-[11px] font-semibold px-2.5 py-1 rounded-full border transition-colors cursor-pointer ${
                               active
-                                ? "bg-[#D94E1F] text-white border-[#D94E1F]"
+                                ? "bg-[#D94E1F] text-white border-[#D94E1F] sa-on-dark"
                                 : "bg-white hover:bg-stone-100 text-zinc-700 border-stone-300"
                             }`}
                           >
@@ -2444,7 +2753,7 @@ export default function SuperAdminPage() {
                   />
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-bold text-zinc-900 mb-1.5">
                       Delivery Time Label
@@ -2507,8 +2816,7 @@ export default function SuperAdminPage() {
                   <label className="block text-xs font-bold text-zinc-900">
                     Restaurant Cover Photo (Upload or Paste URL)
                   </label>
-                  <div className="flex items-center gap-2">
-                    <label className="cursor-pointer inline-flex items-center gap-1.5 bg-[#F3EFE6] hover:bg-stone-200/80 border border-stone-300 text-xs font-bold text-zinc-900 px-3.5 py-2.5 rounded-xl shrink-0">
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-2"> <label className="cursor-pointer inline-flex items-center gap-1.5 bg-[#F3EFE6] hover:bg-stone-200/80 border border-stone-300 text-xs font-bold text-zinc-900 px-3.5 py-2.5 rounded-xl shrink-0">
                       <Upload className="w-3.5 h-3.5 text-[#D94E1F]" />
                       {uploadingImg ? "Uploading..." : "Upload Photo"}
                       <input
@@ -2568,7 +2876,7 @@ export default function SuperAdminPage() {
                   <button
                     type="submit"
                     disabled={savingRest || uploadingImg}
-                    className="flex-1 bg-[#D94E1F] hover:bg-[#BD3F14] disabled:opacity-50 text-white text-sm font-extrabold py-3 rounded-xl inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                    className="flex-1 min-w-[140px] bg-[#D94E1F] hover:bg-[#BD3F14] disabled:opacity-50 text-white text-sm font-extrabold py-3 rounded-xl inline-flex items-center justify-center gap-2 transition-colors cursor-pointer sa-on-dark"
                   >
                     <Save className="w-4 h-4" />
                     {savingRest
