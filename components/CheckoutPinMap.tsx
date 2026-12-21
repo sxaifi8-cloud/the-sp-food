@@ -12,14 +12,13 @@ import {
 import L from "leaflet";
 
 const pinIcon = L.icon({
-  iconUrl: "https://unpkg.com",
-  iconRetinaUrl:
-    "https://unpkg.com",
-  shadowUrl: "https://unpkg.com",
-  iconSize:,
-  iconAnchor:,
+  iconUrl: "https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png",
+  iconRetinaUrl: "https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png",
+  shadowUrl: "https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png",
+  iconSize: [25, 41],
+  iconAnchor: [12, 41],
   popupAnchor: [1, -34],
-  shadowSize:,
+  shadowSize: [41, 41],
 });
 
 export const AREA_COORDINATES: Record<string, { lat: number; lng: number }> = {
@@ -95,4 +94,3 @@ export default function CheckoutPinMap({
     </div>
   );
 }
-
