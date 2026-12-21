@@ -26,6 +26,11 @@ import { FAISALABAD_AREAS } from "@/data/areas";
 import ThemeToggle from "@/components/ThemeToggle";
 
 // 6 slices (60° each) — Luxury Obsidian, Gold & Ember palette with strict high-contrast text
+// NOTE: this array is now display/animation data ONLY (labels, colors, angles).
+// The actual odds and winning outcome are decided server-side in the
+// spin_daily_wheel() Postgres function, using its own matching weights.
+// Keep this array's order and weights in sync with that function if you
+// ever change the prize tiers.
 const WHEEL_SLICES = [
   { label: "Try Again", points: 0, weight: 35, bg: "#14171D", text: "#FACC15" }, // Obsidian + Gold text
   { label: "Rs. 5", points: 5, weight: 30, bg: "#F5C542", text: "#0F1115" },     // Luxury Gold + Black text
@@ -34,16 +39,6 @@ const WHEEL_SLICES = [
   { label: "Rs. 25", points: 25, weight: 4, bg: "#FEF3C7", text: "#0F1115" },    // Champagne Cream + Black text
   { label: "Rs. 50", points: 50, weight: 1, bg: "#10B981", text: "#052E16" },    // Emerald + Deep Dark text
 ];
-
-function pickWeightedIndex() {
-  const totalWeight = WHEEL_SLICES.reduce((sum, s) => sum + s.weight, 0);
-  let rand = Math.random() * totalWeight;
-  for (let i = 0; i < WHEEL_SLICES.length; i++) {
-    rand -= WHEEL_SLICES[i].weight;
-    if (rand <= 0) return i;
-  }
-  return 0;
-}
 
 export default function ProfilePage() {
   const router = useRouter();
@@ -131,42 +126,52 @@ export default function ProfilePage() {
     return hoursPassed >= 24;
   };
 
-  const handleSpin = () => {
+  // The outcome of the spin (which slice, how many points) is now decided
+  // entirely server-side by the spin_daily_wheel() Postgres function —
+  // it also enforces the 24h cooldown and updates profiles.points itself.
+  // This function only triggers the RPC and plays the matching animation;
+  // it never decides the prize or writes points/last_spin_at directly.
+  const handleSpin = async () => {
     if (!userId || spinning || !canSpinToday()) return;
 
     setSpinning(true);
     setSpinResult(null);
 
-    const winningIndex = pickWeightedIndex();
-    const picked = WHEEL_SLICES[winningIndex];
-    const sliceAngle = 360 / WHEEL_SLICES.length; // 60deg
+    const supabase = createClient();
+    const { data, error } = await supabase.rpc("spin_daily_wheel");
 
-    const sliceCenter = winningIndex * sliceAngle + sliceAngle / 2;
+    if (error || !data || !data[0]) {
+      setSpinning(false);
+      setSpinResult(
+        error?.message === "spin_too_soon"
+          ? "You've already spun today. Come back in 24 hours."
+          : "Something went wrong — please try again."
+      );
+      return;
+    }
+
+    const { slice_index, points_awarded } = data[0] as {
+      slice_index: number;
+      slice_label: string;
+      points_awarded: number;
+    };
+
+    const sliceAngle = 360 / WHEEL_SLICES.length; // 60deg
+    const sliceCenter = slice_index * sliceAngle + sliceAngle / 2;
     const extraSpins = 5 * 360;
     const targetRotation =
       rotation + extraSpins + (360 - sliceCenter - (rotation % 360));
 
     setRotation(targetRotation);
 
-    setTimeout(async () => {
-      const newPoints = points + picked.points;
+    setTimeout(() => {
       const nowIso = new Date().toISOString();
-
-      const supabase = createClient();
-      await supabase
-        .from("profiles")
-        .update({
-          points: newPoints,
-          last_spin_at: nowIso,
-        })
-        .eq("id", userId);
-
-      setPoints(newPoints);
+      setPoints((p) => p + points_awarded);
       setLastSpinAt(nowIso);
       setSpinning(false);
       setSpinResult(
-        picked.points > 0
-          ? `You won ${picked.points} SP Points (Rs. ${picked.points} off)!`
+        points_awarded > 0
+          ? `You won ${points_awarded} SP Points (Rs. ${points_awarded} off)!`
           : "Try Again tomorrow! Come back in 24 hours."
       );
     }, 4100);

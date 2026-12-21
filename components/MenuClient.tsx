@@ -61,7 +61,7 @@ export function RestaurantMenuClient({
             value={dishSearch}
             onChange={(e) => setDishSearch(e.target.value)}
             placeholder={`Search ${restaurant.name} menu...`}
-            className="w-full bg-[#181B20] border border-white/10 rounded-xl pl-10 pr-4 py-2.5 text-sm text-white placeholder:text-zinc-500 outline-none focus:border-[#FF5A1F]"
+            className="w-full bg-[#181B20] border border-white/10 rounded-xl pl-10 pr-4 py-2.5 text-sm text-foreground placeholder:text-zinc-500 outline-none focus:border-[#FF5A1F]"
           />
         </div>
 
@@ -72,8 +72,8 @@ export function RestaurantMenuClient({
               onClick={() => setActiveCategory(cat)}
               className={`px-4 py-1.5 rounded-full text-xs font-semibold border transition-colors shrink-0 ${
                 activeCategory === cat
-                  ? "bg-[#FF5A1F] border-[#FF5A1F] text-white"
-                  : "bg-[#181B20] border-white/10 text-zinc-300 hover:border-white/25"
+                  ? "bg-[#FF5A1F] border-[#FF5A1F] text-[#ffffff]"
+                  : "bg-[#181B20] border-white/10 text-foreground hover:border-[#FF5A1F]/50"
               }`}
             >
               {cat}
@@ -96,20 +96,20 @@ export function RestaurantMenuClient({
             return (
               <div
                 key={item.id}
-                className={`bg-[#181B20] border rounded-2xl p-4 flex justify-between gap-4 transition-colors ${
+                className={`bg-[#181B20] border border-white/10 rounded-2xl p-4 flex justify-between gap-4 transition-colors ${
                   disabled
-                    ? "border-white/5 opacity-60"
-                    : "border-white/10 hover:border-[#FF5A1F]/40"
+                    ? "opacity-60"
+                    : "hover:border-[#FF5A1F]/40"
                 }`}
               >
                 <div className="flex flex-col justify-between min-w-0 flex-1">
                   <div>
                     <div className="flex items-center gap-2">
-                      <h3 className="font-bold text-white text-base truncate">
+                      <h3 className="font-bold text-foreground text-base truncate">
                         {item.name}
                       </h3>
                       {!item.is_available && (
-                        <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-400 shrink-0">
+                        <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-zinc-500/20 text-zinc-500 shrink-0">
                           Sold Out
                         </span>
                       )}
@@ -130,7 +130,7 @@ export function RestaurantMenuClient({
                       type="button"
                       disabled={disabled}
                       onClick={() => handleAdd(item)}
-                      className="inline-flex items-center gap-1.5 bg-[#FF5A1F] hover:bg-[#e04e18] disabled:bg-zinc-800 disabled:text-zinc-500 text-white text-xs font-bold px-3.5 py-2 rounded-xl transition-colors"
+                      className="inline-flex items-center gap-1.5 bg-[#FF5A1F] hover:bg-[#e04e18] disabled:bg-zinc-500/30 disabled:text-zinc-500 text-[#ffffff] text-xs font-bold px-3.5 py-2 rounded-xl transition-colors"
                     >
                       {justAddedId === item.id ? (
                         <>
@@ -167,7 +167,7 @@ export function RestaurantMenuClient({
         <div className="fixed bottom-4 left-4 right-4 z-40 max-w-2xl mx-auto">
           <Link
             href="/cart"
-            className="flex items-center justify-between bg-[#FF5A1F] hover:bg-[#e04e18] text-white font-bold px-5 py-3.5 rounded-2xl shadow-2xl shadow-black/60 transition-colors"
+            className="flex items-center justify-between bg-[#FF5A1F] hover:bg-[#e04e18] text-[#ffffff] font-bold px-5 py-3.5 rounded-2xl shadow-2xl shadow-black/60 transition-colors"
           >
             <span className="flex items-center gap-2 text-sm">
               <ShoppingBag className="w-4 h-4" />

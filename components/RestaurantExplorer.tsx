@@ -45,44 +45,59 @@ interface DiscountProduct {
   restaurant_id: string;
 }
 
+// Each cuisine tile has a list of keywords (aliases). A tile is shown only
+// if at least one restaurant matches one of its keywords.
 const CUISINE_CARDS = [
   {
     label: "Burgers & Fast Food",
     keyword: "Burger",
+    keywords: ["burger", "fast food"],
     image:
       "https://images.unsplash.com/photo-1568901346375-23c9450c58cd?auto=format&fit=crop&w=400&q=80",
   },
   {
     label: "Desi & Karahi",
     keyword: "Desi",
+    keywords: ["desi", "karahi", "handi", "nihari"],
     image:
       "https://images.unsplash.com/photo-1631515243349-e0cb75fb8d3a?auto=format&fit=crop&w=400&q=80",
   },
   {
     label: "Pizza",
     keyword: "Pizza",
+    keywords: ["pizza"],
     image:
       "https://images.unsplash.com/photo-1513104890138-7c749659a591?auto=format&fit=crop&w=400&q=80",
   },
   {
     label: "Biryani & Pulao",
     keyword: "Biryani",
+    keywords: ["biryani", "pulao", "pilau"],
     image:
       "https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?auto=format&fit=crop&w=400&q=80",
   },
   {
     label: "BBQ & Tikka",
     keyword: "BBQ",
+    keywords: ["bbq", "bar b que", "bar-b-que", "barbecue", "tikka", "sajji"],
     image:
       "https://images.unsplash.com/photo-1555939594-58d7cb561ad1?auto=format&fit=crop&w=400&q=80",
   },
   {
     label: "Chai & Paratha",
     keyword: "Chai",
+    keywords: ["chai", "paratha", "tea", "nashta"],
     image:
       "https://images.unsplash.com/photo-1626132647523-66f5bf380027?auto=format&fit=crop&w=400&q=80",
   },
 ];
+
+function restaurantMatchesCuisine(r: Restaurant, keywords: string[]) {
+  const text = `${r.cuisine ?? ""} ${r.name ?? ""} ${
+    r.description ?? ""
+  }`.toLowerCase();
+  return keywords.some((k) => text.includes(k));
+}
 
 export default function RestaurantExplorer({
   restaurants,
@@ -258,12 +273,26 @@ export default function RestaurantExplorer({
     return map;
   }, [restaurants]);
 
+  // The currently selected cuisine tile (or null)
+  const selectedCuisineCard = useMemo(
+    () => CUISINE_CARDS.find((c) => c.keyword === selectedCuisine) ?? null,
+    [selectedCuisine]
+  );
+
+  // Only show cuisine tiles that have at least one restaurant
+  const availableCuisineCards = useMemo(
+    () =>
+      CUISINE_CARDS.filter((card) =>
+        restaurants.some((r) => restaurantMatchesCuisine(r, card.keywords))
+      ),
+    [restaurants]
+  );
+
   const filteredRestaurants = useMemo(() => {
     return restaurants
       .filter((r) => {
         const q = searchQuery.toLowerCase().trim();
         const loc = location.toLowerCase().trim();
-        const cui = selectedCuisine.toLowerCase().trim();
 
         const matchesSearch =
           !q ||
@@ -272,9 +301,8 @@ export default function RestaurantExplorer({
           (r.description && r.description.toLowerCase().includes(q));
 
         const matchesCuisine =
-          !cui ||
-          r.cuisine.toLowerCase().includes(cui) ||
-          r.name.toLowerCase().includes(cui);
+          !selectedCuisineCard ||
+          restaurantMatchesCuisine(r, selectedCuisineCard.keywords);
 
         const matchesLocation =
           !loc || r.area.toLowerCase().includes(loc.split(" ")[0]);
@@ -300,7 +328,7 @@ export default function RestaurantExplorer({
   }, [
     restaurants,
     searchQuery,
-    selectedCuisine,
+    selectedCuisineCard,
     location,
     onlyDeals,
     under30Min,
@@ -677,60 +705,62 @@ export default function RestaurantExplorer({
           </div>
         </section>
 
-        {/* Cuisines For You */}
-        <section className="space-y-3">
-          <div className="flex items-center justify-between">
-            <h2 className="text-lg sm:text-xl font-semibold tracking-wide text-white">
-              Cuisines for you
-            </h2>
-            {selectedCuisine && (
-              <button
-                onClick={() => setSelectedCuisine("")}
-                className="text-xs font-semibold tracking-wide text-[#FFD43B] hover:underline"
-              >
-                Show All
-              </button>
-            )}
-          </div>
-
-          <div className="flex items-center gap-3.5 overflow-x-auto pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            {CUISINE_CARDS.map((item) => {
-              const active = selectedCuisine === item.keyword;
-              return (
+        {/* Cuisines For You (only cuisines that have at least one restaurant) */}
+        {availableCuisineCards.length > 0 && (
+          <section className="space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg sm:text-xl font-semibold tracking-wide text-white">
+                Cuisines for you
+              </h2>
+              {selectedCuisine && (
                 <button
-                  key={item.keyword}
-                  type="button"
-                  onClick={() =>
-                    setSelectedCuisine(active ? "" : item.keyword)
-                  }
-                  className="flex flex-col items-center gap-2 shrink-0 group"
+                  onClick={() => setSelectedCuisine("")}
+                  className="text-xs font-semibold tracking-wide text-[#FFD43B] hover:underline"
                 >
-                  <div
-                    className={`w-24 h-24 sm:w-28 sm:h-28 rounded-2xl overflow-hidden border transition-all ${
-                      active
-                        ? "border-[#FFD43B] ring-2 ring-[#FFD43B]/40 scale-105"
-                        : "border-white/20 group-hover:border-[#FFD43B]"
-                    }`}
-                  >
-                    <img
-                      src={item.image}
-                      alt={item.label}
-                      loading="lazy"
-                      className="w-full h-full object-cover"
-                    />
-                  </div>
-                  <span
-                    className={`text-xs font-medium tracking-wide text-center max-w-[105px] leading-snug ${
-                      active ? "text-[#FFD43B] font-semibold" : "text-white"
-                    }`}
-                  >
-                    {item.label}
-                  </span>
+                  Show All
                 </button>
-              );
-            })}
-          </div>
-        </section>
+              )}
+            </div>
+
+            <div className="flex items-center gap-3.5 overflow-x-auto pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              {availableCuisineCards.map((item) => {
+                const active = selectedCuisine === item.keyword;
+                return (
+                  <button
+                    key={item.keyword}
+                    type="button"
+                    onClick={() =>
+                      setSelectedCuisine(active ? "" : item.keyword)
+                    }
+                    className="flex flex-col items-center gap-2 shrink-0 group"
+                  >
+                    <div
+                      className={`w-24 h-24 sm:w-28 sm:h-28 rounded-2xl overflow-hidden border transition-all ${
+                        active
+                          ? "border-[#FFD43B] ring-2 ring-[#FFD43B]/40 scale-105"
+                          : "border-white/20 group-hover:border-[#FFD43B]"
+                      }`}
+                    >
+                      <img
+                        src={item.image}
+                        alt={item.label}
+                        loading="lazy"
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                    <span
+                      className={`text-xs font-medium tracking-wide text-center max-w-[105px] leading-snug ${
+                        active ? "text-[#FFD43B] font-semibold" : "text-white"
+                      }`}
+                    >
+                      {item.label}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        )}
 
         {/* Quick Filter Chips */}
         <section className="flex items-center gap-2.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -1139,4 +1169,4 @@ export default function RestaurantExplorer({
       </footer>
     </div>
   );
-}
+} 

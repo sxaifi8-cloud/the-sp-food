@@ -65,6 +65,18 @@ body {
   background-color: var(--surface-elevated) !important;
 }
 
+/* Same mapping, extended to the restaurant detail page's own hex palette
+   (#0F1115 / #181B20), so its theme toggle actually changes the page
+   instead of only changing the toggle pill itself. */
+.bg-\[\#0F1115\],
+.bg-\[\#0F1115\]\/95 {
+  background-color: var(--background) !important;
+}
+
+.bg-\[\#181B20\] {
+  background-color: var(--surface) !important;
+}
+
 [data-theme="light"] .text-white {
   color: var(--foreground) !important;
 }
@@ -81,6 +93,13 @@ body {
 [data-theme="light"] .text-slate-100,
 [data-theme="light"] .text-slate-200,
 [data-theme="light"] .text-slate-300 {
+  color: var(--muted-foreground) !important;
+}
+
+/* Same muted-text mapping, extended to the zinc shades used on the
+   restaurant detail page (subtitle, area, delivery-time badge text). */
+[data-theme="light"] .text-zinc-200,
+[data-theme="light"] .text-zinc-400 {
   color: var(--muted-foreground) !important;
 }
 

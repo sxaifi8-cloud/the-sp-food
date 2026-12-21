@@ -1,9 +1,9 @@
+// app/restaurants/[slug]/page.tsx
 import { Suspense } from "react";
 import { connection } from "next/server";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import {
-  ArrowLeft,
   Clock,
   Star,
   MapPin,
@@ -13,6 +13,8 @@ import {
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import RestaurantMenuClient from "@/components/MenuClient";
+import { BackButton, HomeButton } from "@/components/RestaurantNavButtons";
+import ThemeToggle from "@/components/ThemeToggle";
 import type { Restaurant, MenuItem } from "@/types";
 
 interface ExtendedRestaurant extends Restaurant {
@@ -49,19 +51,23 @@ async function RestaurantDetailContent({
     .order("name", { ascending: true });
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#0F1115] text-white pb-16">
-      {/* Sticky Top Bar */}
+    // This page follows the light/dark theme toggle. Backgrounds are remapped
+    // to the theme variables in globals.css (bg-[#0F1115] -> --background,
+    // bg-[#181B20] -> --surface), so all page text uses the theme-aware
+    // `text-foreground` class. Only text on SOLID orange (View Cart button,
+    // discount badge) keeps text-[#ffffff], because that background never
+    // changes.
+    <div className="min-h-screen flex flex-col bg-[#0F1115] text-foreground pb-16">
+      {/* Sticky Top Bar — the ONLY place for Back / Home buttons.
+          It stays visible while scrolling, so no floating copies are needed
+          on the hero image. */}
       <header className="sticky top-0 z-40 bg-[#0F1115]/95 backdrop-blur-md border-b border-white/10">
         <div className="max-w-5xl mx-auto px-4 h-16 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <Link
-              href="/"
-              className="bg-[#181B20] border border-white/10 p-2 rounded-full text-white hover:border-[#FF5A1F] shrink-0 transition-colors"
-            >
-              <ArrowLeft className="w-5 h-5" />
-            </Link>
-            <div className="min-w-0">
-              <h1 className="font-bold text-base sm:text-lg text-white truncate">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <BackButton variant="header" />
+            <HomeButton variant="header" />
+            <div className="min-w-0 ml-1">
+              <h1 className="font-bold text-base sm:text-lg text-foreground truncate">
                 {rest.name}
               </h1>
               <p className="text-[11px] text-zinc-400 truncate">
@@ -70,12 +76,15 @@ async function RestaurantDetailContent({
             </div>
           </div>
 
-          <Link
-            href="/cart"
-            className="bg-[#FF5A1F] hover:bg-[#e04e18] text-white text-xs sm:text-sm font-semibold px-4 py-2 rounded-full shrink-0 transition-colors"
-          >
-            View Cart
-          </Link>
+          <div className="flex items-center gap-2 shrink-0">
+            <ThemeToggle />
+            <Link
+              href="/cart"
+              className="bg-[#FF5A1F] hover:bg-[#e04e18] text-[#ffffff] text-xs sm:text-sm font-semibold px-4 py-2 rounded-full transition-colors"
+            >
+              View Cart
+            </Link>
+          </div>
         </div>
       </header>
 
@@ -88,27 +97,30 @@ async function RestaurantDetailContent({
             className="w-full h-full object-cover"
           />
         ) : (
-          <div className="w-full h-full bg-gradient-to-r from-[#181B20] to-[#0F1115]" />
+          <div className="w-full h-full bg-gradient-to-r from-background to-surface" />
         )}
-        <div className="absolute inset-0 bg-gradient-to-t from-[#0F1115] via-[#0F1115]/50 to-transparent" />
+        {/* Fade into the current theme background (not a hardcoded dark) */}
+        <div className="absolute inset-0 bg-gradient-to-t from-background via-background/50 to-transparent" />
 
-        {/* Status & Discount Badges */}
-        <div className="absolute top-4 left-4 right-4 max-w-5xl mx-auto flex items-center justify-between gap-2">
-          {isOpen ? (
-            <span className="bg-emerald-500/20 backdrop-blur-md border border-emerald-400/40 text-emerald-300 text-xs font-bold px-3 py-1 rounded-full">
-              Open Now
-            </span>
-          ) : (
-            <span className="bg-red-500/20 backdrop-blur-md border border-red-400/40 text-red-300 text-xs font-bold px-3 py-1 rounded-full">
-              Currently Closed
-            </span>
-          )}
+        {/* Status & Discount Badges — aligned to the page container */}
+        <div className="absolute inset-x-0 top-4">
+          <div className="max-w-5xl mx-auto px-4 flex items-center justify-end gap-2">
+            {isOpen ? (
+              <span className="bg-emerald-500/20 backdrop-blur-md border border-emerald-400/40 text-emerald-300 text-xs font-bold px-3 py-1 rounded-full">
+                Open Now
+              </span>
+            ) : (
+              <span className="bg-red-500/20 backdrop-blur-md border border-red-400/40 text-red-300 text-xs font-bold px-3 py-1 rounded-full">
+                Currently Closed
+              </span>
+            )}
 
-          {rest.discount_percent > 0 && (
-            <span className="bg-[#FF5A1F] text-white text-xs font-extrabold px-3 py-1 rounded-full shadow-lg">
-              {rest.discount_percent}% OFF
-            </span>
-          )}
+            {rest.discount_percent > 0 && (
+              <span className="bg-[#FF5A1F] text-[#ffffff] text-xs font-extrabold px-3 py-1 rounded-full shadow-lg">
+                {rest.discount_percent}% OFF
+              </span>
+            )}
+          </div>
         </div>
       </div>
 
@@ -117,7 +129,7 @@ async function RestaurantDetailContent({
         <section className="bg-[#181B20] border border-white/10 rounded-2xl p-5 sm:p-6 shadow-2xl space-y-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h2 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
+              <h2 className="text-2xl sm:text-3xl font-extrabold text-foreground tracking-tight">
                 {rest.name}
               </h2>
               <p className="text-xs sm:text-sm text-zinc-400 mt-1">
@@ -127,7 +139,7 @@ async function RestaurantDetailContent({
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
-              <span className="flex items-center gap-1 text-xs font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30 px-3 py-1.5 rounded-full">
+              <span className="rd-rating-badge flex items-center gap-1 text-xs font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30 px-3 py-1.5 rounded-full">
                 <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
                 {rest.rating}
               </span>
@@ -153,7 +165,7 @@ async function RestaurantDetailContent({
           {rest.deal_banner && (
             <div className="bg-gradient-to-r from-[#F5C542]/15 via-[#FF5A1F]/15 to-transparent border border-[#F5C542]/30 rounded-xl px-4 py-3 flex items-center gap-2.5 text-xs sm:text-sm">
               <Sparkles className="w-4 h-4 text-[#F5C542] shrink-0" />
-              <span className="font-semibold text-[#FEF3C7]">
+              <span className="rd-deal-text font-semibold text-[#FEF3C7]">
                 Special Deal: {rest.deal_banner}
               </span>
             </div>
@@ -161,7 +173,7 @@ async function RestaurantDetailContent({
 
           {/* Closed Warning */}
           {!isOpen && (
-            <div className="bg-red-500/10 border border-red-500/30 rounded-xl px-4 py-3 flex items-center gap-2.5 text-xs text-red-300">
+            <div className="rd-closed-warning bg-red-500/10 border border-red-500/30 rounded-xl px-4 py-3 flex items-center gap-2.5 text-xs text-red-300">
               <AlertCircle className="w-4 h-4 shrink-0" />
               <span>
                 This kitchen is temporarily paused and not accepting new orders right now.

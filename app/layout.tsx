@@ -3,6 +3,8 @@ import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { CartProvider } from "@/context/CartContext";
 import OneSignalInit from "@/components/OneSignalInit";
+import "leaflet/dist/leaflet.css";
+import WhatsAppButton from "@/components/WhatsAppButton";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -18,7 +20,7 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: "The SP Food | Signature Plates Delivered Fast in Faisalabad",
   description:
-    "Order fresh meals from top local kitchens across D Ground, Kohinoor, People's Colony 1 & 2, Satiana Road, and Madina Town in Faisalabad.",
+    "Order fresh meals from top local kitchens across D Ground, Kohinoor, People's Colony 1 & 2, Satiana Road, Canal Road, Madina Town, and Samanabad in Faisalabad.",
   manifest: "/manifest.json",
   icons: {
     icon: "/logo.png?v=3",
@@ -58,6 +60,7 @@ export default function RootLayout({
         />
         <OneSignalInit />
         <CartProvider>{children}</CartProvider>
+        <WhatsAppButton />
       </body>
     </html>
   );
