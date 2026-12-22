@@ -52,7 +52,7 @@ export function calculateDeliveryDistanceAndFee(
     distanceKm: roadKm,
     deliveryFee,
     isWithinZone: deliveryFee !== null,
-    riderNavUrl: `https://google.com{custLat},${custLng}`,
+    riderNavUrl: `https://www.google.com/maps/dir/?api=1&destination=${custLat},${custLng}`,
   };
 }
 

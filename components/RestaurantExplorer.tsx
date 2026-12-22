@@ -28,7 +28,9 @@ import {
   ChevronRight,
   Percent,
 } from "lucide-react";
-import { FAISALABAD_AREAS } from "@/data/areas";
+import { calculateDeliveryFee } from "@/data/areas";
+import AreaPicker from "@/components/AreaPicker";
+import NearbyDishes from "@/components/NearbyDishes";
 import { useCart } from "@/context/CartContext";
 import { createClient } from "@/lib/supabase/client";
 import ThemeToggle from "@/components/ThemeToggle";
@@ -92,11 +94,10 @@ const CUISINE_CARDS = [
   },
 ];
 
-function restaurantMatchesCuisine(r: Restaurant, keywords: string[]) {
-  const text = `${r.cuisine ?? ""} ${r.name ?? ""} ${
-    r.description ?? ""
-  }`.toLowerCase();
-  return keywords.some((k) => text.includes(k));
+function restaurantMatchesCuisine(r: Restaurant, keywords: string[], menu = "") {
+  const text = `${r.cuisine ?? ""} ${r.name ?? ""} ${r.description ?? ""} ${menu}`.toLowerCase();
+  // \b matches from the start of a word, so "tea" does not match "steak"
+  return keywords.some((k) => new RegExp(`\\b${k}`).test(text));
 }
 
 export default function RestaurantExplorer({
@@ -114,7 +115,6 @@ export default function RestaurantExplorer({
   const [favorites, setFavorites] = useState<string[]>([]);
 
   const [location, setLocation] = useState("");
-  const [showAreaDropdown, setShowAreaDropdown] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCuisine, setSelectedCuisine] = useState("");
   const [onlyDeals, setOnlyDeals] = useState(false);
@@ -126,6 +126,21 @@ export default function RestaurantExplorer({
 
   const [dealProducts, setDealProducts] = useState<DiscountProduct[]>([]);
   const [loadingDealProducts, setLoadingDealProducts] = useState(false);
+  const [menuText, setMenuText] = useState<Record<string, string>>({});
+
+  // Collect each restaurant's menu item names for the category filter
+  useEffect(() => {
+    const loadMenus = async () => {
+      const { data } = await createClient().from("menu_items").select("*");
+      const map: Record<string, string> = {};
+      data?.forEach((item) => {
+        map[item.restaurant_id] =
+          `${map[item.restaurant_id] ?? ""} ${item.name} ${item.category ?? ""}`;
+      });
+      setMenuText(map);
+    };
+    loadMenus();
+  }, []);
 
   useEffect(() => {
     const savedFavs = localStorage.getItem("sp_food_favorites");
@@ -261,12 +276,6 @@ export default function RestaurantExplorer({
     router.refresh();
   };
 
-  const matchingAreas = useMemo(() => {
-    const q = location.toLowerCase().trim();
-    if (!q) return FAISALABAD_AREAS;
-    return FAISALABAD_AREAS.filter((a) => a.toLowerCase().includes(q));
-  }, [location]);
-
   const restaurantMap = useMemo(() => {
     const map = new Map<string, Restaurant>();
     restaurants.forEach((r) => map.set(r.id, r));
@@ -283,16 +292,15 @@ export default function RestaurantExplorer({
   const availableCuisineCards = useMemo(
     () =>
       CUISINE_CARDS.filter((card) =>
-        restaurants.some((r) => restaurantMatchesCuisine(r, card.keywords))
+        restaurants.some((r) => restaurantMatchesCuisine(r, card.keywords, menuText[r.id]))
       ),
-    [restaurants]
+    [restaurants, menuText]
   );
 
   const filteredRestaurants = useMemo(() => {
     return restaurants
       .filter((r) => {
         const q = searchQuery.toLowerCase().trim();
-        const loc = location.toLowerCase().trim();
 
         const matchesSearch =
           !q ||
@@ -302,10 +310,8 @@ export default function RestaurantExplorer({
 
         const matchesCuisine =
           !selectedCuisineCard ||
-          restaurantMatchesCuisine(r, selectedCuisineCard.keywords);
+          restaurantMatchesCuisine(r, selectedCuisineCard.keywords, menuText[r.id]);
 
-        const matchesLocation =
-          !loc || r.area.toLowerCase().includes(loc.split(" ")[0]);
 
         const matchesDeals = !onlyDeals || r.discount_percent > 0;
         const matchesTime = !under30Min || r.delivery_minutes <= 30;
@@ -314,13 +320,17 @@ export default function RestaurantExplorer({
         return (
           matchesSearch &&
           matchesCuisine &&
-          matchesLocation &&
           matchesDeals &&
           matchesTime &&
           matchesPrice
         );
       })
       .sort((a, b) => {
+        if (sortBy === "recommended" && location)
+          return (
+            calculateDeliveryFee(a.area, location).distanceKm -
+            calculateDeliveryFee(b.area, location).distanceKm
+          );
         if (sortBy === "fastest") return a.delivery_minutes - b.delivery_minutes;
         if (sortBy === "rating") return b.rating - a.rating;
         return 0;
@@ -329,6 +339,7 @@ export default function RestaurantExplorer({
     restaurants,
     searchQuery,
     selectedCuisineCard,
+    menuText,
     location,
     onlyDeals,
     under30Min,
@@ -562,59 +573,8 @@ export default function RestaurantExplorer({
         </div>
 
         {/* Location Selector Bar */}
-        <div className="bg-[#242934] border-t border-white/15 py-2.5 px-3 sm:px-4">
-          <div className="max-w-3xl mx-auto relative">
-            <div className="flex items-center justify-between bg-[#2E3442] border border-white/20 focus-within:border-[#FFD43B] rounded-full px-4 py-2">
-              <div className="flex items-center gap-2.5 flex-1 min-w-0">
-                <MapPin className="w-4 h-4 text-[#FF8A50] shrink-0" />
-                <input
-                  type="text"
-                  value={location}
-                  onFocus={() => setShowAreaDropdown(true)}
-                  onBlur={() =>
-                    setTimeout(() => setShowAreaDropdown(false), 160)
-                  }
-                  onChange={(e) => setLocation(e.target.value)}
-                  placeholder="Select Faisalabad Zone (e.g. D Ground, Kohinoor, Madina Town)..."
-                  className="bg-transparent text-xs sm:text-sm font-medium tracking-wide text-white placeholder:text-slate-200 outline-none w-full truncate"
-                />
-              </div>
-              {location ? (
-                <button
-                  onClick={() => setLocation("")}
-                  className="text-[#FFD43B] hover:text-white ml-2 shrink-0"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              ) : (
-                <span className="text-[11px] font-semibold tracking-wider text-[#FFD43B] shrink-0 ml-2">
-                  Faisalabad
-                </span>
-              )}
-            </div>
-
-            {showAreaDropdown && (
-              <div className="absolute top-12 left-0 right-0 bg-[#242934] border border-white/20 rounded-2xl shadow-2xl overflow-hidden max-h-60 overflow-y-auto z-50">
-                <div className="px-4 py-2 text-[11px] font-semibold uppercase tracking-widest text-[#FFD43B] border-b border-white/15">
-                  Active Delivery Zones in Faisalabad
-                </div>
-                {matchingAreas.map((area) => (
-                  <button
-                    key={area}
-                    type="button"
-                    onMouseDown={() => {
-                      setLocation(area);
-                      setShowAreaDropdown(false);
-                    }}
-                    className="w-full text-left px-4 py-2.5 text-sm font-normal tracking-wide text-white hover:bg-[#FF6B2B]/20 hover:text-[#FFD43B] flex items-center gap-2.5 transition-colors"
-                  >
-                    <MapPin className="w-4 h-4 text-[#FF8A50]" />
-                    {area}, Faisalabad
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
+        <div className="border-t border-white/15">
+          <AreaPicker value={location} onChange={setLocation} />
         </div>
       </header>
 
@@ -729,9 +689,17 @@ export default function RestaurantExplorer({
                   <button
                     key={item.keyword}
                     type="button"
-                    onClick={() =>
-                      setSelectedCuisine(active ? "" : item.keyword)
-                    }
+                    onClick={() => {
+  setSelectedCuisine(active ? "" : item.keyword);
+  if (!active) {
+    setTimeout(() => {
+      dealsSectionRef.current?.scrollIntoView({
+        behavior: "smooth",
+        block: "start",
+      });
+    }, 60);
+  }
+}}
                     className="flex flex-col items-center gap-2 shrink-0 group"
                   >
                     <div
@@ -761,6 +729,8 @@ export default function RestaurantExplorer({
             </div>
           </section>
         )}
+
+        <NearbyDishes restaurants={restaurants} area={location} />
 
         {/* Quick Filter Chips */}
         <section className="flex items-center gap-2.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -838,7 +808,7 @@ export default function RestaurantExplorer({
         </section>
 
         {/* Filtered Deals & Products Section (Shown when 2nd Deal Banner is clicked) */}
-        <section ref={dealsSectionRef} className="space-y-6 scroll-mt-36">
+        <section ref={dealsSectionRef} className="space-y-6 scroll-mt-44">
           {onlyDeals && (
             <div className="bg-[#242934] border border-[#FFD43B]/40 rounded-2xl p-4 sm:p-5 space-y-4">
               <div className="flex items-center justify-between gap-2">
@@ -954,10 +924,10 @@ export default function RestaurantExplorer({
               <h2 className="text-lg sm:text-xl font-semibold tracking-wide text-white">
                 {onlyDeals
                   ? location
-                    ? `Discounted Kitchens in ${location}`
+                    ? `Discounted Kitchens for ${location}`
                     : "Discounted Kitchens & Stores"
                   : location
-                  ? `Restaurants in ${location}`
+                  ? `Restaurants delivering to ${location}`
                   : "All Faisalabad Restaurants"}
               </h2>
               <span className="text-xs font-semibold tracking-wider text-[#FFD43B]">

@@ -1,3 +1,4 @@
+// data/areas.ts
 export const AREA_COORDS: Record<string, { lat: number; lng: number }> = {
   "D Ground": { lat: 31.4106, lng: 73.1128 },
   "Peoples Colony No. 1": { lat: 31.4085, lng: 73.1165 },
@@ -5,6 +6,7 @@ export const AREA_COORDS: Record<string, { lat: number; lng: number }> = {
   "Peoples Colony": { lat: 31.4085, lng: 73.1165 },
   "Kohinoor City": { lat: 31.4139, lng: 73.1201 },
   "Susan Road": { lat: 31.4215, lng: 73.1235 },
+  "Satiana Road": { lat: 31.39, lng: 73.11 }, // placeholder: verify on Google Maps
   "Madina Town": { lat: 31.4265, lng: 73.1168 },
   "Model Town": { lat: 31.4231, lng: 73.0762 },
   "Eden Valley": { lat: 31.4425, lng: 73.1492 },
