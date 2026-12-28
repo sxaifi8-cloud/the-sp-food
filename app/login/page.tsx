@@ -142,6 +142,12 @@ export default function LoginPage() {
             <input required type="password" minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password (min 6 characters)" className={field} />
           </div>
 
+          {!isSignUp && (
+            <Link href="/forgot-password" className="block text-right text-xs text-[#FF5A1F] font-semibold hover:underline">
+              Forgot password?
+            </Link>
+          )}
+
           {error && <p className="text-xs text-red-400">{error}</p>}
 
           <button
