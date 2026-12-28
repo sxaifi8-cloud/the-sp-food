@@ -54,3 +54,5 @@ patch.cjs
 rider-address.mjs
 update-explorer.mjs
 update-menu.mjs
+*.bak
+apply-rider-changes.mjs

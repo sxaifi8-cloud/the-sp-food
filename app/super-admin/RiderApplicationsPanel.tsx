@@ -22,6 +22,7 @@ import {
   UserX,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { grantRiderAccess } from "./grantRiderAccess";
 
 interface RiderApplication {
   id: string;
@@ -206,56 +207,6 @@ export default function RiderApplicationsPanel({
       );
     });
   }, [applications, filter, searchQuery]);
-
-  /**
-   * Tries to find a Supabase account matching this applicant's email and,
-   * if one exists and isn't already admin/super_admin/owner, sets its role
-   * to "rider". Returns a human-readable status string to show in the
-   * notice banner. Does NOT touch rider_applications.status — callers do
-   * that separately so this can be re-run safely at any time (e.g. the
-   * applicant signs up for an account after you already approved them).
-   */
-  const grantRiderAccess = useCallback(
-    async (app: RiderApplication): Promise<string> => {
-      const supabase = createClient();
-      let targetId: string | null = app.user_id;
-
-      if (!targetId && app.email) {
-        const { data: matched } = await supabase
-          .from("profiles")
-          .select("id")
-          .ilike("email", app.email.trim())
-          .limit(1)
-          .maybeSingle();
-        targetId = matched?.id ?? null;
-      }
-
-      if (!targetId) {
-        return ` No account found for ${app.email} yet. Ask them to sign up at /login with that exact email, then click Grant Portal Access again.`;
-      }
-
-      const { data: profile } = await supabase
-        .from("profiles")
-        .select("role")
-        .eq("id", targetId)
-        .maybeSingle();
-
-      const protectedRoles = ["admin", "super_admin", "owner"];
-      if (profile?.role && protectedRoles.includes(profile.role)) {
-        return " (Account already has a higher role, so it was not changed.)";
-      }
-
-      const { error: roleErr } = await supabase
-        .from("profiles")
-        .update({ role: "rider" })
-        .eq("id", targetId);
-
-      return roleErr
-        ? ` (Could not set rider role: ${roleErr.message})`
-        : " Rider portal access granted.";
-    },
-    []
-  );
 
   const updateStatus = async (
     app: RiderApplication,
