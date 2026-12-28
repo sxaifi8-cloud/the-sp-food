@@ -1,1000 +1,505 @@
 // app/careers/page.tsx
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
-  Bike,
-  Mail,
-  Phone,
-  MapPin,
-  Clock,
-  CheckCircle2,
-  ArrowLeft,
-  ShieldCheck,
-  Wallet,
-  Send,
-  Loader2,
-  AlertCircle,
-  FileText,
-  ClipboardCheck,
-  UserCheck,
-  Smartphone,
-  ChevronDown,
-  X,
+  AlertCircle, ArrowLeft, Bike, CheckCircle2, ChevronDown, Clock, Code2,
+  Headset, Loader2, Mail, MapPin, Megaphone, Phone, Send,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { FAISALABAD_AREAS } from "@/data/areas";
+import { useDuplicateCheck } from "./useDuplicateCheck";
 
 /* -------------------------------------------------------------------------- */
-/*  Constants                                                                  */
+/*  Edit your openings here. Delete any position you are not hiring for.      */
 /* -------------------------------------------------------------------------- */
 
-const VEHICLE_OPTIONS = [
-  "Motorcycle (70cc / 125cc)",
-  "Electric Bike / Scooter",
-  "Bicycle",
+type CategoryId = "delivery" | "technology" | "marketing" | "operations";
+
+const CATEGORIES = [
+  { id: "delivery", label: "Delivery", icon: Bike, blurb: "Riders who bring orders to our customers." },
+  { id: "technology", label: "Technology (IT)", icon: Code2, blurb: "Build and look after our website and ordering system." },
+  { id: "marketing", label: "Marketing", icon: Megaphone, blurb: "Grow our brand, customers and restaurant partners." },
+  { id: "operations", label: "Operations & Support", icon: Headset, blurb: "Keep orders, customers and accounts running smoothly." },
 ] as const;
 
-const SHIFT_OPTIONS = [
-  "Full Day (12:00 PM – 12:00 AM)",
-  "Lunch & Evening (12:00 PM – 8:00 PM)",
-  "Night Shift (6:00 PM – 2:00 AM)",
-] as const;
+interface Position {
+  title: string;
+  category: CategoryId;
+  type: string;
+  summary: string;
+  skills: string[];
+}
 
-const EXPERIENCE_OPTIONS = [
-  "No delivery experience",
-  "Less than 6 months",
-  "6 months – 2 years",
-  "2+ years",
-] as const;
+const POSITIONS: Position[] = [
+  { title: "Delivery Rider", category: "delivery", type: "Full time / Part time",
+    summary: "Pick up orders from restaurants and deliver them across Faisalabad.",
+    skills: ["Own bike or bicycle", "Valid CNIC", "Smartphone"] },
+  { title: "Web Developer", category: "technology", type: "Full time / Part time",
+    summary: "Improve our ordering website, rider portal and restaurant dashboard.",
+    skills: ["Next.js / React", "TypeScript", "Supabase"] },
+  { title: "IT Support Assistant", category: "technology", type: "Part time",
+    summary: "Help staff and restaurant partners with devices, accounts and alerts.",
+    skills: ["Troubleshooting", "Android & iPhone", "Clear communication"] },
+  { title: "Social Media & Content Creator", category: "marketing", type: "Full time / Part time",
+    summary: "Plan posts, shoot food photos and short videos, and reply to followers.",
+    skills: ["Facebook, Instagram, TikTok", "Canva or CapCut", "Urdu & English"] },
+  { title: "Digital Marketing Executive", category: "marketing", type: "Full time",
+    summary: "Run online campaigns and report which ones bring in orders.",
+    skills: ["Meta Ads", "Google Ads", "Basic analytics"] },
+  { title: "Restaurant Partnership Executive", category: "marketing", type: "Full time",
+    summary: "Visit restaurants, sign up new partners and keep them happy.",
+    skills: ["Sales", "Negotiation", "Knows Faisalabad"] },
+  { title: "Customer Support Representative", category: "operations", type: "Shift based",
+    summary: "Answer customer calls and WhatsApp messages and resolve order issues.",
+    skills: ["Phone manners", "Patience", "Typing"] },
+  { title: "Dispatch Coordinator", category: "operations", type: "Shift based",
+    summary: "Watch live orders, coordinate riders and prevent delays.",
+    skills: ["Organised", "Area knowledge", "Calm under pressure"] },
+  { title: "Accounts Assistant", category: "operations", type: "Part time",
+    summary: "Track cash collections, rider payouts and restaurant settlements.",
+    skills: ["Excel / Google Sheets", "Bookkeeping", "Attention to detail"] },
+];
 
-const REQUIREMENTS = [
+const VEHICLES = ["Motorcycle (70cc / 125cc)", "Electric Bike / Scooter", "Bicycle"];
+const SHIFTS = ["Full Day (12:00 PM – 12:00 AM)", "Lunch & Evening (12:00 PM – 8:00 PM)", "Night Shift (6:00 PM – 2:00 AM)"];
+const RIDER_EXPERIENCE = ["No delivery experience", "Less than 6 months", "6 months – 2 years", "2+ years"];
+const STAFF_EXPERIENCE = ["Fresh / Student", "Less than 1 year", "1 – 3 years", "3+ years"];
+const AVAILABILITY = ["Full time", "Part time", "Internship"];
+
+const RIDER_REQUIREMENTS = [
   "Age 18 or older with a valid CNIC",
   "Own motorcycle, electric bike or bicycle in good condition",
   "Valid driving license (required for motorcycles)",
   "Android or iPhone with mobile data",
-  "Good knowledge of your preferred Faisalabad zone",
+  "Good knowledge of your preferred zone",
 ];
 
-const HOW_IT_WORKS = [
-  {
-    icon: FileText,
-    title: "Apply online",
-    text: "Fill in the form below. It takes about two minutes.",
-  },
-  {
-    icon: Phone,
-    title: "Phone screening",
-    text: "Our hiring desk calls you within 24 hours to confirm details.",
-  },
-  {
-    icon: ClipboardCheck,
-    title: "Document check",
-    text: "Bring your CNIC, license and vehicle papers to the operations hub.",
-  },
-  {
-    icon: UserCheck,
-    title: "Start delivering",
-    text: "Get your rider portal access and begin taking orders.",
-  },
+const STEPS = [
+  ["Apply online", "Choose a position and fill in the form."],
+  ["Screening call", "We phone shortlisted applicants."],
+  ["Interview or document check", "Riders bring CNIC, license and vehicle papers."],
+  ["Join the team", "Get your access and start work."],
 ];
 
 const FAQS = [
-  {
-    q: "How and when do I get paid?",
-    a: "Riders earn a delivery fee on every completed order, plus peak-hour bonuses where applicable. Payout schedule and rates are explained in full during onboarding.",
-  },
-  {
-    q: "Do I need my own vehicle?",
-    a: "Yes. Riders use their own motorcycle, electric bike or bicycle. A valid driving license is required for motorcycles.",
-  },
-  {
-    q: "Can I choose my working area and shift?",
-    a: "You can request a preferred zone and shift on the form. We do our best to match them based on order volume in each area.",
-  },
-  {
-    q: "Is a CNIC mandatory?",
-    a: "Yes. Every rider must be verified with a valid CNIC before going live. Providing the number now speeds up your approval.",
-  },
+  ["How do riders get paid?", "Riders earn a delivery fee on every completed order, plus peak-hour bonuses where applicable. Rates are explained during onboarding."],
+  ["Can I apply without experience?", "Yes, you can apply. Tell us about your skills or any projects you have done."],
+  ["How do I share my CV?", "Paste a link to it (Google Drive, LinkedIn or portfolio). Make sure anyone with the link can view it."],
+  ["Can I choose my shift and area?", "You can request them on the form. We match them where order volume allows."],
+  ["I already applied — can I apply again?", "No need. An email address or mobile number (and, for riders, a CNIC) can only be used once per role type. If your plans or details changed, contact our hiring desk and we'll update your application."],
 ];
 
 /* -------------------------------------------------------------------------- */
-/*  Helpers                                                                    */
+/*  Helpers                                                                   */
 /* -------------------------------------------------------------------------- */
 
-/** Formats digits as 33100-1234567-1 while the user types. */
 function formatCnic(value: string): string {
-  const digits = value.replace(/\D/g, "").slice(0, 13);
-  if (digits.length <= 5) return digits;
-  if (digits.length <= 12) return `${digits.slice(0, 5)}-${digits.slice(5)}`;
-  return `${digits.slice(0, 5)}-${digits.slice(5, 12)}-${digits.slice(12)}`;
+  const d = value.replace(/\D/g, "").slice(0, 13);
+  if (d.length <= 5) return d;
+  if (d.length <= 12) return `${d.slice(0, 5)}-${d.slice(5)}`;
+  return `${d.slice(0, 5)}-${d.slice(5, 12)}-${d.slice(12)}`;
 }
 
-/** Accepts 03XXXXXXXXX, 3XXXXXXXXX, +923XXXXXXXXX, 923XXXXXXXXX. Returns 03XXXXXXXXX or null. */
 function normalizePkMobile(value: string): string | null {
-  let digits = value.replace(/[\s\-()]/g, "");
-  if (digits.startsWith("+92")) digits = "0" + digits.slice(3);
-  else if (digits.startsWith("0092")) digits = "0" + digits.slice(4);
-  else if (digits.startsWith("92") && digits.length === 12)
-    digits = "0" + digits.slice(2);
-  else if (digits.startsWith("3") && digits.length === 10) digits = "0" + digits;
-  return /^03\d{9}$/.test(digits) ? digits : null;
+  let d = value.replace(/[\s\-()]/g, "");
+  if (d.startsWith("+92")) d = "0" + d.slice(3);
+  else if (d.startsWith("0092")) d = "0" + d.slice(4);
+  else if (d.startsWith("92") && d.length === 12) d = "0" + d.slice(2);
+  else if (d.startsWith("3") && d.length === 10) d = "0" + d;
+  return /^03\d{9}$/.test(d) ? d : null;
 }
 
 const inputClass =
-  "w-full bg-[#2E3442] border border-white/20 rounded-xl px-4 py-2.5 text-sm text-white placeholder:text-slate-400 outline-none transition-colors focus:border-[#FFD43B] focus:ring-2 focus:ring-[#FFD43B]/30 disabled:opacity-60";
-const selectClass =
-  "w-full bg-[#2E3442] border border-white/20 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none transition-colors focus:border-[#FFD43B] focus:ring-2 focus:ring-[#FFD43B]/30 disabled:opacity-60";
-const labelClass = "block text-xs font-semibold text-white mb-1.5";
-const hintClass = "text-[11px] text-slate-400 mt-1";
-const errorTextClass = "text-[11px] font-semibold text-red-300 mt-1";
+  "w-full bg-[#2E3442] border border-white/20 rounded-xl px-4 py-2.5 text-sm text-white placeholder:text-slate-400 outline-none focus:border-[#FFD43B] focus:ring-2 focus:ring-[#FFD43B]/30";
+const cardClass = "bg-[#242934] border border-white/15 rounded-3xl p-6 shadow-xl";
 
-type FieldErrors = Partial<
-  Record<"fullName" | "phone" | "email" | "cnic" | "license" | "consent", string>
->;
+const EMPTY = {
+  fullName: "", phone: "", email: "", cnic: "", zone: String(FAISALABAD_AREAS[0] ?? "D Ground"),
+  vehicle: VEHICLES[0], shift: SHIFTS[0], riderExperience: RIDER_EXPERIENCE[0],
+  staffExperience: STAFF_EXPERIENCE[0], availability: AVAILABILITY[0],
+  portfolio: "", notes: "", website: "" /* spam trap */,
+};
+
+function Field({ label, error, children }: { label: string; error?: string; children: React.ReactNode }) {
+  return (
+    <label className="block">
+      <span className="block text-xs font-semibold mb-1.5">{label}</span>
+      {children}
+      {error && <span className="block text-[11px] font-semibold text-red-300 mt-1">{error}</span>}
+    </label>
+  );
+}
+
+function Select({ value, options, onChange }: { value: string; options: readonly string[]; onChange: (v: string) => void }) {
+  return (
+    <select value={value} onChange={(e) => onChange(e.target.value)} className={inputClass}>
+      {options.map((o) => <option key={o} value={o} className="bg-[#242934]">{o}</option>)}
+    </select>
+  );
+}
 
 /* -------------------------------------------------------------------------- */
-/*  Page                                                                       */
+/*  Page                                                                      */
 /* -------------------------------------------------------------------------- */
 
-export default function RiderCareersPage() {
-  const [fullName, setFullName] = useState("");
-  const [phone, setPhone] = useState("");
-  const [email, setEmail] = useState("");
-  const [cnic, setCnic] = useState("");
-  const [preferredZone, setPreferredZone] = useState(
-    FAISALABAD_AREAS[0] || "D Ground"
-  );
-  const [vehicleType, setVehicleType] = useState<string>(VEHICLE_OPTIONS[0]);
-  const [shiftPreference, setShiftPreference] = useState<string>(
-    SHIFT_OPTIONS[0]
-  );
-  const [experience, setExperience] = useState<string>(EXPERIENCE_OPTIONS[0]);
+export default function CareersPage() {
+  const [category, setCategory] = useState<CategoryId>("delivery");
+  const [positionTitle, setPositionTitle] = useState(POSITIONS[0]?.title ?? "");
+  const [form, setForm] = useState(EMPTY);
   const [hasLicense, setHasLicense] = useState(false);
   const [consent, setConsent] = useState(false);
-  const [notes, setNotes] = useState("");
-  const [honeypot, setHoneypot] = useState(""); // spam trap, must stay empty
-
-  const [submitting, setSubmitting] = useState(false);
-  const [submitted, setSubmitted] = useState(false);
+  const [errors, setErrors] = useState<Record<string, string>>({});
   const [errorMsg, setErrorMsg] = useState("");
-  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
-
-  const [showSuccessModal, setShowSuccessModal] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [submittedFor, setSubmittedFor] = useState("");
   const [year, setYear] = useState<number | null>(null);
+  // Popup shown when the email, phone or CNIC is already registered
+  const { isDuplicate, popup } = useDuplicateCheck();
 
-  const formRef = useRef<HTMLFormElement>(null);
-  const modalButtonRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => setYear(new Date().getFullYear()), []);
 
-  // Read the current year on the client only (avoids the prerender error).
-  useEffect(() => {
-    setYear(new Date().getFullYear());
-  }, []);
+  const position = POSITIONS.find((p) => p.title === positionTitle) ?? POSITIONS[0];
+  const isRider = position.category === "delivery";
+  const isBicycle = form.vehicle === "Bicycle";
+  const activeCategory = CATEGORIES.find((c) => c.id === category)!;
 
-  // Success popup: close on Escape, lock page scroll, focus the button.
-  useEffect(() => {
-    if (!showSuccessModal) return;
-
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setShowSuccessModal(false);
-    };
-    window.addEventListener("keydown", onKeyDown);
-
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    modalButtonRef.current?.focus();
-
-    return () => {
-      window.removeEventListener("keydown", onKeyDown);
-      document.body.style.overflow = previousOverflow;
-    };
-  }, [showSuccessModal]);
-
-  const isBicycle = vehicleType === "Bicycle";
-
-  const validate = (): { ok: boolean; phone?: string } => {
-    const errors: FieldErrors = {};
-
-    if (fullName.trim().length < 3) {
-      errors.fullName = "Enter your full name as it appears on your CNIC.";
-    }
-
-    const normalizedPhone = normalizePkMobile(phone);
-    if (!normalizedPhone) {
-      errors.phone = "Enter a valid mobile number, e.g. 0300 1234567.";
-    }
-
-    if (!/^\S+@\S+\.\S+$/.test(email.trim())) {
-      errors.email = "Enter a valid email address.";
-    }
-
-    if (cnic.replace(/\D/g, "").length !== 13) {
-      errors.cnic = "CNIC must be 13 digits (e.g. 33100-1234567-1).";
-    }
-
-    if (!isBicycle && !hasLicense) {
-      errors.license =
-        "A valid driving license is required to ride a motorcycle or e-bike.";
-    }
-
-    if (!consent) {
-      errors.consent = "Please confirm the declaration to continue.";
-    }
-
-    setFieldErrors(errors);
-
-    if (Object.keys(errors).length > 0) {
-      // Put the cursor on the first invalid / missing field (in form order).
-      const order: (keyof FieldErrors)[] = [
-        "fullName",
-        "phone",
-        "email",
-        "cnic",
-        "license",
-        "consent",
-      ];
-      const firstInvalid = order.find((key) => errors[key]);
-      if (firstInvalid) {
-        setTimeout(() => {
-          const el = document.getElementById(firstInvalid);
-          if (el) {
-            el.scrollIntoView({ behavior: "smooth", block: "center" });
-            el.focus({ preventScroll: true });
-          }
-        }, 50);
-      }
-      return { ok: false };
-    }
-    return { ok: true, phone: normalizedPhone ?? undefined };
+  const set = (key: keyof typeof EMPTY) => (value: string) => {
+    setForm((f) => ({ ...f, [key]: value }));
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const scrollToForm = () =>
+    document.getElementById("apply")?.scrollIntoView({ behavior: "smooth" });
+
+  const choosePosition = (title: string) => {
+    setPositionTitle(title);
+    setSubmittedFor("");
+    setErrors({});
+    setErrorMsg("");
+    setTimeout(scrollToForm, 50);
+  };
+
+  const validate = () => {
+    const e: Record<string, string> = {};
+    if (form.fullName.trim().length < 3) e.fullName = "Enter your full name.";
+    if (!normalizePkMobile(form.phone)) e.phone = "Enter a valid mobile number, e.g. 0300 1234567.";
+    if (!/^\S+@\S+\.\S+$/.test(form.email.trim())) e.email = "Enter a valid email address.";
+    if (isRider) {
+      if (form.cnic.replace(/\D/g, "").length !== 13) e.cnic = "CNIC must be 13 digits.";
+      if (!isBicycle && !hasLicense) e.license = "A driving license is required for this vehicle.";
+    } else if (form.portfolio.trim() && !/^https?:\/\/\S+$/i.test(form.portfolio.trim())) {
+      e.portfolio = "Enter a full link starting with https://";
+    }
+    if (!consent) e.consent = "Please confirm to continue.";
+    setErrors(e);
+    return Object.keys(e).length === 0;
+  };
+
+  const handleSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
     if (submitting) return;
     setErrorMsg("");
-
-    // Bots fill hidden fields; pretend success and drop the submission.
-    if (honeypot) {
-      setSubmitted(true);
+    if (form.website) return setSubmittedFor(position.title);
+    if (!validate()) {
+      setErrorMsg("Please correct the highlighted fields.");
       return;
     }
 
-    const result = validate();
-    if (!result.ok) return;
-
     setSubmitting(true);
-
     try {
       const supabase = createClient();
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
+      const { data: { user } } = await supabase.auth.getUser();
 
-      const composedNotes = [
-        `Experience: ${experience}`,
-        notes.trim() ? `Notes: ${notes.trim()}` : null,
-      ]
-        .filter(Boolean)
-        .join("\n");
+      // Stop here (and show the popup) if any detail is already registered
+      if (await isDuplicate(isRider, form)) return;
 
-      const { error } = await supabase.from("rider_applications").insert({
+      const common = {
         user_id: user?.id ?? null,
-        full_name: fullName.trim().replace(/\s+/g, " "),
-        phone: result.phone,
-        email: email.trim().toLowerCase(),
-        cnic: cnic.trim(),
-        preferred_zone: preferredZone,
-        vehicle_type: vehicleType,
-        has_license: isBicycle ? hasLicense : true,
-        shift_preference: shiftPreference,
-        notes: composedNotes,
-      });
+        full_name: form.fullName.trim().replace(/\s+/g, " "),
+        phone: normalizePkMobile(form.phone),
+        email: form.email.trim().toLowerCase(),
+      };
+
+      const { error } = isRider
+        ? await supabase.from("rider_applications").insert({
+            ...common,
+            cnic: form.cnic.trim(),
+            preferred_zone: form.zone,
+            vehicle_type: form.vehicle,
+            has_license: isBicycle ? hasLicense : true,
+            shift_preference: form.shift,
+            notes: [
+              `Experience: ${form.riderExperience}`,
+              form.notes.trim() && `Notes: ${form.notes.trim()}`,
+            ].filter(Boolean).join("\n"),
+          })
+        : await supabase.from("job_applications").insert({
+            ...common,
+            category: position.category,
+            position: position.title,
+            area: form.zone,
+            experience: form.staffExperience,
+            availability: form.availability,
+            portfolio_url: form.portfolio.trim() || null,
+            message: form.notes.trim() || null,
+          });
 
       if (error) {
-        // Full details for debugging (browser console, F12)
-        console.error("rider_applications insert failed:", error);
-
+        console.error("Application insert failed:", error);
+        // 23505 = the database refused a duplicate
         if (error.code === "23505") {
-          // unique violation (duplicate application)
-          setErrorMsg(
-            "An application with these details already exists. Our team will contact you soon, or call the hiring helpline for an update."
-          );
-        } else if (error.code === "42501") {
-          // row-level security blocked the insert
-          setErrorMsg(
-            "Applications are temporarily unavailable (permission error). Please contact our hiring desk directly. Ref: 42501"
-          );
+          await isDuplicate(isRider, form, true);
         } else {
           setErrorMsg(
-            `We couldn't submit your application. Please try again or contact our hiring desk. Ref: ${
-              error.code || "unknown"
-            } – ${error.message}`
+            `We couldn't submit your application. Please contact our hiring desk. Ref: ${error.code || "unknown"}`
           );
         }
-      } else {
-        setSubmitted(true);
-        setShowSuccessModal(true);
-        window.scrollTo({ top: 0, behavior: "smooth" });
+        return;
       }
+
+      setSubmittedFor(position.title);
+      setForm(EMPTY);
+      setHasLicense(false);
+      setConsent(false);
+      setTimeout(scrollToForm, 50);
     } catch {
-      setErrorMsg(
-        "Connection problem. Check your internet and try again, or email us directly."
-      );
+      setErrorMsg("Connection problem. Check your internet and try again.");
     } finally {
       setSubmitting(false);
     }
   };
 
-  const fieldProps = (key: keyof FieldErrors, id: string) => ({
-    id,
-    "aria-invalid": fieldErrors[key] ? (true as const) : undefined,
-    "aria-describedby": fieldErrors[key] ? `${id}-error` : undefined,
-  });
-
   return (
-    <div className="min-h-screen flex flex-col bg-[#1C2029] text-white tracking-[0.015em] antialiased">
-      {/* Header */}
-      <header className="sticky top-0 z-40 bg-[#242934]/95 backdrop-blur-md border-b border-white/15 shadow-md">
+    <div className="min-h-screen bg-[#1C2029] text-white antialiased">
+      <header className="sticky top-0 z-40 bg-[#242934]/95 backdrop-blur-md border-b border-white/15">
         <div className="max-w-5xl mx-auto px-4 h-16 flex items-center justify-between gap-3">
           <Link href="/" className="flex items-center gap-2.5">
-            <img
-              src="/logo.png?v=3"
-              alt="The SP Food"
-              className="w-10 h-10 rounded-full object-cover border-2 border-[#FFD43B]"
-            />
-            <div className="leading-tight">
-              <span className="font-bold text-base sm:text-lg text-[#FFD43B] block">
-                The SP Food
-              </span>
-              <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-white block">
-                Rider Careers • Faisalabad
-              </span>
-            </div>
+            <img src="/logo.png?v=3" alt="The SP Food" className="w-10 h-10 rounded-full object-cover border-2 border-[#FFD43B]" />
+            <span className="leading-tight">
+              <span className="block font-bold text-[#FFD43B]">The SP Food</span>
+              <span className="block text-[10px] font-semibold uppercase tracking-widest">Careers • Faisalabad</span>
+            </span>
           </Link>
-
-          <Link
-            href="/"
-            className="inline-flex items-center gap-1.5 bg-[#2E3442] hover:bg-white/15 border border-white/15 text-xs font-semibold px-3.5 py-2 rounded-full transition-colors"
-          >
-            <ArrowLeft className="w-3.5 h-3.5 text-[#FFD43B]" />
-            Back to Storefront
+          <Link href="/" className="inline-flex items-center gap-1.5 bg-[#2E3442] border border-white/15 text-xs font-semibold px-3.5 py-2 rounded-full">
+            <ArrowLeft className="w-3.5 h-3.5 text-[#FFD43B]" /> Storefront
           </Link>
         </div>
       </header>
 
-      <main className="max-w-5xl mx-auto px-4 py-8 sm:py-12 w-full flex-1 space-y-10">
-        {/* Hero */}
-        <section className="bg-[#242934] border border-white/15 rounded-3xl p-6 sm:p-8 shadow-xl space-y-4">
-          <span className="inline-flex items-center gap-1.5 bg-[#FF6B2B]/20 border border-[#FF6B2B]/40 text-[#FF8A50] text-xs font-bold uppercase tracking-wider px-3 py-1 rounded-full">
-            <Bike className="w-3.5 h-3.5" /> Now Hiring Delivery Partners
-          </span>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-white leading-tight">
-            Ride with <span className="text-[#FFD43B]">The SP Food</span> in
-            Faisalabad
+      <main className="max-w-5xl mx-auto px-4 py-10 space-y-12">
+        <section className="text-center space-y-3">
+          <h1 className="text-3xl sm:text-4xl font-extrabold">
+            Build your career with <span className="text-[#FFD43B]">The SP Food</span>
           </h1>
-          <p className="text-sm text-slate-200 max-w-2xl leading-relaxed">
-            Deliver across D Ground, Kohinoor, People&apos;s Colony 1 &amp; 2,
-            Satiana Road, and Madina Town with transparent per-order payouts,
-            flexible shifts, and dedicated rider support.
+          <p className="text-sm text-slate-300 max-w-2xl mx-auto leading-relaxed">
+            Join the team that connects Faisalabad&apos;s kitchens with its customers, on the road,
+            behind the screen or on the phone.
           </p>
+        </section>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 pt-2">
-            <div className="bg-[#2E3442] border border-white/10 rounded-2xl p-4 flex items-start gap-3">
-              <Wallet className="w-5 h-5 text-[#FFD43B] shrink-0 mt-0.5" />
-              <div>
-                <h3 className="text-xs font-bold text-white">
-                  Transparent Payouts
-                </h3>
-                <p className="text-[11px] text-slate-300 mt-0.5">
-                  Competitive delivery fees plus peak-hour bonuses.
-                </p>
-              </div>
-            </div>
+        <section aria-labelledby="openings" className="space-y-5">
+          <h2 id="openings" className="text-xl font-bold">Open positions</h2>
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            {CATEGORIES.map(({ id, label, icon: Icon }) => (
+              <button
+                key={id}
+                type="button"
+                aria-pressed={category === id}
+                onClick={() => setCategory(id)}
+                className={`text-left rounded-2xl border p-4 transition-colors ${
+                  category === id ? "bg-[#FFD43B] text-[#1C2029] border-[#FFD43B]" : "bg-[#242934] border-white/15 hover:border-[#FFD43B]"
+                }`}
+              >
+                <Icon className="w-5 h-5 mb-2" />
+                <span className="block text-sm font-bold">{label}</span>
+                <span className="block text-[11px] opacity-75">
+                  {POSITIONS.filter((p) => p.category === id).length} position(s)
+                </span>
+              </button>
+            ))}
+          </div>
+          <p className="text-xs text-slate-300">{activeCategory.blurb}</p>
 
-            <div className="bg-[#2E3442] border border-white/10 rounded-2xl p-4 flex items-start gap-3">
-              <MapPin className="w-5 h-5 text-[#FF8A50] shrink-0 mt-0.5" />
-              <div>
-                <h3 className="text-xs font-bold text-white">
-                  Hyper-Local Faisalabad Zones
-                </h3>
-                <p className="text-[11px] text-slate-300 mt-0.5">
-                  Short pickup-to-drop distances in your preferred area.
-                </p>
-              </div>
-            </div>
-
-            <div className="bg-[#2E3442] border border-white/10 rounded-2xl p-4 flex items-start gap-3">
-              <ShieldCheck className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
-              <div>
-                <h3 className="text-xs font-bold text-white">
-                  Direct Dispatch Support
-                </h3>
-                <p className="text-[11px] text-slate-300 mt-0.5">
-                  Live rider portal &amp; instant Faisalabad operations help.
-                </p>
-              </div>
-            </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {POSITIONS.filter((p) => p.category === category).map((p) => (
+              <article key={p.title} className={`${cardClass} flex flex-col gap-3`}>
+                <div>
+                  <h3 className="font-bold">{p.title}</h3>
+                  <p className="text-[11px] text-[#FF8A50] font-semibold">{p.type} • Faisalabad</p>
+                </div>
+                <p className="text-xs text-slate-300 leading-relaxed flex-1">{p.summary}</p>
+                <ul className="flex flex-wrap gap-1.5">
+                  {p.skills.map((s) => (
+                    <li key={s} className="text-[11px] bg-[#2E3442] border border-white/10 rounded-full px-2.5 py-1">{s}</li>
+                  ))}
+                </ul>
+                <button type="button" onClick={() => choosePosition(p.title)} className="self-start bg-[#FF6B2B] hover:bg-[#ff5714] text-xs font-bold px-5 py-2.5 rounded-full">
+                  Apply now
+                </button>
+              </article>
+            ))}
           </div>
         </section>
 
-        {/* How it works */}
-        <section aria-labelledby="how-it-works" className="space-y-4">
-          <h2 id="how-it-works" className="text-lg font-bold text-white">
-            How hiring works
-          </h2>
-          <ol className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-            {HOW_IT_WORKS.map((step, i) => {
-              const Icon = step.icon;
-              return (
-                <li
-                  key={step.title}
-                  className="bg-[#242934] border border-white/15 rounded-2xl p-4 space-y-2"
-                >
-                  <div className="flex items-center gap-2.5">
-                    <span className="w-7 h-7 rounded-full bg-[#FFD43B] text-[#1C2029] text-xs font-extrabold flex items-center justify-center shrink-0">
-                      {i + 1}
-                    </span>
-                    <Icon className="w-4 h-4 text-[#FF8A50]" />
-                  </div>
-                  <h3 className="text-sm font-bold text-white">{step.title}</h3>
-                  <p className="text-[11px] text-slate-300 leading-relaxed">
-                    {step.text}
-                  </p>
-                </li>
-              );
-            })}
+        <section className="space-y-4">
+          <h2 className="text-xl font-bold">How hiring works</h2>
+          <ol className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            {STEPS.map(([title, text], i) => (
+              <li key={title} className="bg-[#242934] border border-white/15 rounded-2xl p-4 space-y-2">
+                <span className="w-7 h-7 rounded-full bg-[#FFD43B] text-[#1C2029] text-xs font-extrabold flex items-center justify-center">{i + 1}</span>
+                <h3 className="text-sm font-bold">{title}</h3>
+                <p className="text-[11px] text-slate-300">{text}</p>
+              </li>
+            ))}
           </ol>
         </section>
 
-        {/* Form + contact */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          {/* Application form */}
-          <section
-            aria-labelledby="apply-heading"
-            className="lg:col-span-2 bg-[#242934] border border-white/15 rounded-3xl p-6 sm:p-8 shadow-xl"
-          >
-            {submitted ? (
-              <div className="py-10 text-center space-y-4" role="status">
+        <div id="apply" className="scroll-mt-20 grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
+          <section className={`${cardClass} lg:col-span-2`}>
+            {submittedFor ? (
+              <div role="status" className="py-10 text-center space-y-3">
                 <CheckCircle2 className="w-12 h-12 text-emerald-400 mx-auto" />
-                <h2 className="text-xl font-bold text-white">
-                  Application received
-                </h2>
-                <p className="text-xs sm:text-sm text-slate-200 max-w-md mx-auto leading-relaxed">
-                  Thank you, <strong>{fullName.trim()}</strong>. Our Faisalabad
-                  rider onboarding team will contact you by phone or at{" "}
-                  <span className="text-[#FFD43B]">{email}</span> within 24
-                  hours.
+                <h2 className="text-xl font-bold">Application received</h2>
+                <p className="text-sm text-slate-300">
+                  Thank you for applying for <strong>{submittedFor}</strong>. We will contact you if you are shortlisted.
                 </p>
-                <div className="max-w-sm mx-auto text-left bg-[#2E3442] border border-white/10 rounded-2xl p-4 text-[11px] text-slate-300 space-y-1.5">
-                  <p className="font-bold text-white text-xs">
-                    Keep these ready for your document check
-                  </p>
-                  <p>• Original CNIC</p>
-                  <p>• Driving license (motorcycle / e-bike riders)</p>
-                  <p>• Vehicle registration papers</p>
-                  <p>• Smartphone with mobile data</p>
-                </div>
-                <div className="pt-2">
-                  <Link
-                    href="/"
-                    className="inline-block bg-[#FF6B2B] hover:bg-[#ff5714] text-white text-xs font-bold px-6 py-3 rounded-full transition-colors"
-                  >
-                    Return to Home
-                  </Link>
-                </div>
+                <button type="button" onClick={() => setSubmittedFor("")} className="text-xs font-bold text-[#FFD43B] underline">
+                  Submit another application
+                </button>
               </div>
             ) : (
-              <form
-                ref={formRef}
-                onSubmit={handleSubmit}
-                noValidate
-                className="space-y-4"
-              >
-                <div className="border-b border-white/15 pb-3">
-                  <h2
-                    id="apply-heading"
-                    className="text-lg font-bold text-white"
-                  >
-                    Apply to become a rider
-                  </h2>
-                  <p className="text-xs text-slate-300 mt-0.5">
-                    Fields marked * are required. Our dispatch team will reach
-                    out within 24 hours.
-                  </p>
-                </div>
+              <form onSubmit={handleSubmit} noValidate className="space-y-4">
+                <h2 className="text-lg font-bold border-b border-white/15 pb-3">Apply: {position.title}</h2>
 
-                {/* Honeypot (hidden from people) */}
-                <div
-                  aria-hidden="true"
-                  className="absolute -left-[9999px] h-0 w-0 overflow-hidden"
-                >
-                  <label htmlFor="website">Website</label>
-                  <input
-                    id="website"
-                    type="text"
-                    tabIndex={-1}
-                    autoComplete="off"
-                    value={honeypot}
-                    onChange={(e) => setHoneypot(e.target.value)}
-                  />
-                </div>
+                <input type="text" name="hp_field_do_not_fill" tabIndex={-1} autoComplete="new-password" aria-hidden="true"
+                  value={form.website} onChange={(e) => set("website")(e.target.value)}
+                  className="absolute -left-[9999px]" style={{ opacity: 0, height: 0, width: 0, pointerEvents: "none" }} />
+
+                <Field label="Position *">
+                  <Select value={position.title} options={POSITIONS.map((p) => p.title)} onChange={setPositionTitle} />
+                </Field>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label htmlFor="fullName" className={labelClass}>
-                      Full Name *
-                    </label>
-                    <input
-                      {...fieldProps("fullName", "fullName")}
-                      type="text"
-                      autoComplete="name"
-                      value={fullName}
-                      onChange={(e) => setFullName(e.target.value)}
-                      disabled={submitting}
-                      placeholder="e.g. Muhammad Bilal"
-                      className={inputClass}
-                    />
-                    {fieldErrors.fullName && (
-                      <p id="fullName-error" className={errorTextClass}>
-                        {fieldErrors.fullName}
-                      </p>
-                    )}
-                  </div>
+                  <Field label="Full name *" error={errors.fullName}>
+                    <input autoComplete="name" value={form.fullName} onChange={(e) => set("fullName")(e.target.value)} className={inputClass} />
+                  </Field>
+                  <Field label="Mobile / WhatsApp *" error={errors.phone}>
+                    <input type="tel" autoComplete="tel" placeholder="0300 1234567" value={form.phone} onChange={(e) => set("phone")(e.target.value)} className={inputClass} />
+                  </Field>
+                  <Field label="Email *" error={errors.email}>
+                    <input type="email" autoComplete="email" value={form.email} onChange={(e) => set("email")(e.target.value)} className={inputClass} />
+                  </Field>
+                  <Field label={isRider ? "Preferred zone *" : "Your area"}>
+                    <Select value={form.zone} options={FAISALABAD_AREAS} onChange={set("zone")} />
+                  </Field>
 
-                  <div>
-                    <label htmlFor="phone" className={labelClass}>
-                      Mobile / WhatsApp Number *
-                    </label>
-                    <input
-                      {...fieldProps("phone", "phone")}
-                      type="tel"
-                      inputMode="tel"
-                      autoComplete="tel"
-                      value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
-                      disabled={submitting}
-                      placeholder="e.g. 0300 1234567"
-                      className={inputClass}
-                    />
-                    {fieldErrors.phone ? (
-                      <p id="phone-error" className={errorTextClass}>
-                        {fieldErrors.phone}
-                      </p>
-                    ) : (
-                      <p className={hintClass}>
-                        We&apos;ll call or WhatsApp this number.
-                      </p>
-                    )}
-                  </div>
+                  {isRider ? (
+                    <>
+                      <Field label="CNIC number *" error={errors.cnic}>
+                        <input inputMode="numeric" placeholder="33100-1234567-1" value={form.cnic} onChange={(e) => set("cnic")(formatCnic(e.target.value))} className={inputClass} />
+                      </Field>
+                      <Field label="Vehicle type *"><Select value={form.vehicle} options={VEHICLES} onChange={set("vehicle")} /></Field>
+                      <Field label="Preferred shift"><Select value={form.shift} options={SHIFTS} onChange={set("shift")} /></Field>
+                      <Field label="Delivery experience"><Select value={form.riderExperience} options={RIDER_EXPERIENCE} onChange={set("riderExperience")} /></Field>
+                    </>
+                  ) : (
+                    <>
+                      <Field label="Experience"><Select value={form.staffExperience} options={STAFF_EXPERIENCE} onChange={set("staffExperience")} /></Field>
+                      <Field label="Availability"><Select value={form.availability} options={AVAILABILITY} onChange={set("availability")} /></Field>
+                    </>
+                  )}
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {!isRider && (
+                  <Field label="CV / LinkedIn / portfolio link" error={errors.portfolio}>
+                    <input type="url" placeholder="https://" maxLength={500} value={form.portfolio} onChange={(e) => set("portfolio")(e.target.value)} className={inputClass} />
+                  </Field>
+                )}
+
+                <Field label={isRider ? "Additional details" : "Why are you a good fit?"}>
+                  <textarea rows={3} maxLength={500} value={form.notes} onChange={(e) => set("notes")(e.target.value)} className={inputClass} />
+                </Field>
+
+                {isRider && (
                   <div>
-                    <label htmlFor="email" className={labelClass}>
-                      Email Address *
+                    <label className="flex items-start gap-2.5 text-xs">
+                      <input type="checkbox" checked={hasLicense} onChange={(e) => setHasLicense(e.target.checked)} className="mt-0.5 accent-[#FF6B2B]" />
+                      I have a valid driving license (motorcycle / e-bike riders)
                     </label>
-                    <input
-                      {...fieldProps("email", "email")}
-                      type="email"
-                      autoComplete="email"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      disabled={submitting}
-                      placeholder="you@example.com"
-                      className={inputClass}
-                    />
-                    {fieldErrors.email && (
-                      <p id="email-error" className={errorTextClass}>
-                        {fieldErrors.email}
-                      </p>
-                    )}
-                  </div>
-
-                  <div>
-                    <label htmlFor="cnic" className={labelClass}>
-                      CNIC Number *
-                    </label>
-                    <input
-                      {...fieldProps("cnic", "cnic")}
-                      type="text"
-                      inputMode="numeric"
-                      autoComplete="off"
-                      value={cnic}
-                      onChange={(e) => setCnic(formatCnic(e.target.value))}
-                      disabled={submitting}
-                      placeholder="33100-1234567-1"
-                      maxLength={15}
-                      className={inputClass}
-                    />
-                    {fieldErrors.cnic ? (
-                      <p id="cnic-error" className={errorTextClass}>
-                        {fieldErrors.cnic}
-                      </p>
-                    ) : (
-                      <p className={hintClass}>
-                        Used only for identity verification.
-                      </p>
-                    )}
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label htmlFor="zone" className={labelClass}>
-                      Preferred Faisalabad Zone *
-                    </label>
-                    <select
-                      id="zone"
-                      value={preferredZone}
-                      onChange={(e) => setPreferredZone(e.target.value)}
-                      disabled={submitting}
-                      className={selectClass}
-                    >
-                      {FAISALABAD_AREAS.map((area) => (
-                        <option
-                          key={area}
-                          value={area}
-                          className="bg-[#242934]"
-                        >
-                          {area}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label htmlFor="vehicle" className={labelClass}>
-                      Vehicle Type *
-                    </label>
-                    <select
-                      id="vehicle"
-                      value={vehicleType}
-                      onChange={(e) => setVehicleType(e.target.value)}
-                      disabled={submitting}
-                      className={selectClass}
-                    >
-                      {VEHICLE_OPTIONS.map((v) => (
-                        <option key={v} value={v} className="bg-[#242934]">
-                          {v}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label htmlFor="shift" className={labelClass}>
-                      Preferred Shift
-                    </label>
-                    <select
-                      id="shift"
-                      value={shiftPreference}
-                      onChange={(e) => setShiftPreference(e.target.value)}
-                      disabled={submitting}
-                      className={selectClass}
-                    >
-                      {SHIFT_OPTIONS.map((s) => (
-                        <option key={s} value={s} className="bg-[#242934]">
-                          {s}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label htmlFor="experience" className={labelClass}>
-                      Delivery Experience
-                    </label>
-                    <select
-                      id="experience"
-                      value={experience}
-                      onChange={(e) => setExperience(e.target.value)}
-                      disabled={submitting}
-                      className={selectClass}
-                    >
-                      {EXPERIENCE_OPTIONS.map((x) => (
-                        <option key={x} value={x} className="bg-[#242934]">
-                          {x}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-
-                {/* Declarations */}
-                <div className="space-y-3 bg-[#2E3442]/60 border border-white/10 rounded-2xl p-4">
-                  <div>
-                    <label
-                      htmlFor="license"
-                      className="flex items-start gap-2.5 text-xs font-medium text-slate-100 cursor-pointer"
-                    >
-                      <input
-                        {...fieldProps("license", "license")}
-                        type="checkbox"
-                        checked={hasLicense}
-                        onChange={(e) => setHasLicense(e.target.checked)}
-                        disabled={submitting}
-                        className="w-4 h-4 mt-0.5 accent-[#FF6B2B] shrink-0"
-                      />
-                      <span className="flex items-start gap-1.5">
-                        <Smartphone className="w-3.5 h-3.5 text-[#FFD43B] mt-0.5 shrink-0" />
-                        <span>
-                          I have a valid driving license (motorcycle / e-bike
-                          riders) and a smartphone with mobile data
-                        </span>
-                      </span>
-                    </label>
-                    {fieldErrors.license && (
-                      <p id="license-error" className={errorTextClass}>
-                        {fieldErrors.license}
-                      </p>
-                    )}
-                  </div>
-
-                  <div>
-                    <label
-                      htmlFor="consent"
-                      className="flex items-start gap-2.5 text-xs font-medium text-slate-100 cursor-pointer"
-                    >
-                      <input
-                        {...fieldProps("consent", "consent")}
-                        type="checkbox"
-                        checked={consent}
-                        onChange={(e) => setConsent(e.target.checked)}
-                        disabled={submitting}
-                        className="w-4 h-4 mt-0.5 accent-[#FF6B2B] shrink-0"
-                      />
-                      <span>
-                        I confirm I am 18 or older, the details above are
-                        accurate, and I agree to The SP Food contacting me about
-                        this application.
-                      </span>
-                    </label>
-                    {fieldErrors.consent && (
-                      <p id="consent-error" className={errorTextClass}>
-                        {fieldErrors.consent}
-                      </p>
-                    )}
-                  </div>
-                </div>
-
-                <div>
-                  <label htmlFor="notes" className={labelClass}>
-                    Additional Details (Optional)
-                  </label>
-                  <textarea
-                    id="notes"
-                    rows={3}
-                    maxLength={500}
-                    value={notes}
-                    onChange={(e) => setNotes(e.target.value)}
-                    disabled={submitting}
-                    placeholder="Previous delivery apps worked with, preferred start date..."
-                    className={inputClass}
-                  />
-                  <p className={`${hintClass} text-right`}>
-                    {notes.length}/500
-                  </p>
-                </div>
-
-                {errorMsg && (
-                  <div
-                    role="alert"
-                    className="flex items-start gap-2 bg-red-500/10 border border-red-400/30 rounded-xl px-3.5 py-3 text-xs font-semibold text-red-200"
-                  >
-                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                    <span>{errorMsg}</span>
+                    {errors.license && <p className="text-[11px] font-semibold text-red-300 mt-1">{errors.license}</p>}
                   </div>
                 )}
 
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-[#FF6B2B] hover:bg-[#ff5714] disabled:opacity-60 disabled:cursor-not-allowed text-white text-sm font-bold px-7 py-3 rounded-full shadow-lg shadow-[#FF6B2B]/25 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FFD43B] focus-visible:ring-offset-2 focus-visible:ring-offset-[#242934]"
-                >
-                  {submitting ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <Send className="w-4 h-4" />
-                  )}
-                  {submitting ? "Submitting application…" : "Submit application"}
+                <div>
+                  <label className="flex items-start gap-2.5 text-xs">
+                    <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-0.5 accent-[#FF6B2B]" />
+                    I am 18 or older, my details are accurate, and The SP Food may contact me.
+                  </label>
+                  {errors.consent && <p className="text-[11px] font-semibold text-red-300 mt-1">{errors.consent}</p>}
+                </div>
+
+                {errorMsg && (
+                  <div role="alert" className="flex gap-2 bg-red-500/10 border border-red-400/30 rounded-xl p-3 text-xs font-semibold text-red-200">
+                    <AlertCircle className="w-4 h-4 shrink-0" /> {errorMsg}
+                  </div>
+                )}
+
+                <button type="submit" disabled={submitting} className="inline-flex items-center gap-2 bg-[#FF6B2B] hover:bg-[#ff5714] disabled:opacity-60 text-sm font-bold px-7 py-3 rounded-full">
+                  {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                  {submitting ? "Submitting…" : "Submit application"}
                 </button>
               </form>
             )}
           </section>
 
-          {/* Sidebar */}
           <aside className="space-y-6">
-            <div className="bg-[#242934] border border-white/15 rounded-3xl p-6 shadow-xl space-y-3">
-              <h2 className="text-base font-bold text-[#FFD43B]">
-                Rider requirements
-              </h2>
-              <ul className="space-y-2">
-                {REQUIREMENTS.map((r) => (
-                  <li
-                    key={r}
-                    className="flex items-start gap-2 text-xs text-slate-200 leading-relaxed"
-                  >
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
-                    {r}
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            <div className="bg-[#242934] border border-white/15 rounded-3xl p-6 shadow-xl flex flex-col space-y-6">
-              <div className="space-y-4">
-                <h2 className="text-base font-bold text-[#FFD43B]">
-                  Direct recruitment contact
-                </h2>
-                <p className="text-xs text-slate-200 leading-relaxed">
-                  Prefer to reach our Faisalabad hiring desk directly? Use the
-                  details below:
-                </p>
-
-                <div className="space-y-3 text-xs">
-                  <a
-                    href="mailto:info@thespfood.pk?subject=Rider%20Application%20-%20The%20SP%20Food"
-                    className="flex items-start gap-3 bg-[#2E3442] hover:border-[#FFD43B] border border-white/15 rounded-2xl p-3.5 transition-colors"
-                  >
-                    <Mail className="w-4 h-4 text-[#FFD43B] shrink-0 mt-0.5" />
-                    <div className="min-w-0">
-                      <span className="text-[11px] text-slate-300 block">
-                        Careers &amp; Onboarding Email
-                      </span>
-                      <span className="font-bold text-white break-all">
-                        info@thespfood.pk
-                      </span>
-                    </div>
-                  </a>
-
-                  <a
-                    href="tel:+923328600449"
-                    className="flex items-start gap-3 bg-[#2E3442] hover:border-[#FFD43B] border border-white/15 rounded-2xl p-3.5 transition-colors"
-                  >
-                    <Phone className="w-4 h-4 text-[#FF8A50] shrink-0 mt-0.5" />
-                    <div>
-                      <span className="text-[11px] text-slate-300 block">
-                        Faisalabad Hiring Helpline
-                      </span>
-                      <span className="font-bold text-white">
-                        +92 332 860 0449
-                      </span>
-                    </div>
-                  </a>
-
-                  <div className="flex items-start gap-3 bg-[#2E3442] border border-white/15 rounded-2xl p-3.5">
-                    <MapPin className="w-4 h-4 text-[#FF8A50] shrink-0 mt-0.5" />
-                    <div>
-                      <span className="text-[11px] text-slate-300 block">
-                        Faisalabad Operations Hub
-                      </span>
-                      <span className="font-semibold text-white">
-                        D Ground &amp; People&apos;s Colony No. 1, Faisalabad
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="flex items-start gap-3 bg-[#2E3442] border border-white/15 rounded-2xl p-3.5">
-                    <Clock className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                    <div>
-                      <span className="text-[11px] text-slate-300 block">
-                        Walk-in &amp; Call Hours
-                      </span>
-                      <span className="font-semibold text-white">
-                        Daily: 12:00 PM – 2:00 AM
-                      </span>
-                    </div>
-                  </div>
-                </div>
+            {isRider && (
+              <div className={`${cardClass} space-y-3`}>
+                <h2 className="font-bold text-[#FFD43B]">Rider requirements</h2>
+                <ul className="space-y-2">
+                  {RIDER_REQUIREMENTS.map((r) => (
+                    <li key={r} className="flex gap-2 text-xs text-slate-200">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" /> {r}
+                    </li>
+                  ))}
+                </ul>
               </div>
-
-              <div className="border-t border-white/15 pt-4 text-[11px] text-slate-300">
-                Already an approved SP Food rider?{" "}
-                <Link
-                  href="/rider"
-                  className="text-[#FFD43B] font-bold hover:underline"
-                >
-                  Open Rider Portal →
-                </Link>
-              </div>
+            )}
+            <div className={`${cardClass} space-y-3 text-xs`}>
+              <h2 className="text-base font-bold text-[#FFD43B]">Recruitment contact</h2>
+              <a href="mailto:info@thespfood.pk?subject=Job%20Application%20-%20The%20SP%20Food" className="flex gap-2.5"><Mail className="w-4 h-4 text-[#FFD43B]" /> info@thespfood.pk</a>
+              <a href="tel:+923328600449" className="flex gap-2.5"><Phone className="w-4 h-4 text-[#FF8A50]" /> +92 332 860 0449</a>
+              <p className="flex gap-2.5"><MapPin className="w-4 h-4 text-[#FF8A50] shrink-0" /> D Ground &amp; People&apos;s Colony No. 1, Faisalabad</p>
+              <p className="flex gap-2.5"><Clock className="w-4 h-4 text-emerald-400" /> Daily: 12:00 PM – 2:00 AM</p>
+              <p className="border-t border-white/15 pt-3 text-slate-300">
+                Approved rider? <Link href="/rider" className="text-[#FFD43B] font-bold underline">Open Rider Portal</Link>
+              </p>
             </div>
           </aside>
         </div>
 
-        {/* FAQ */}
-        <section aria-labelledby="faq-heading" className="space-y-4">
-          <h2 id="faq-heading" className="text-lg font-bold text-white">
-            Frequently asked questions
-          </h2>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-            {FAQS.map((item) => (
-              <details
-                key={item.q}
-                className="group bg-[#242934] border border-white/15 rounded-2xl p-4 open:border-[#FFD43B]/50"
-              >
-                <summary className="flex items-center justify-between gap-3 cursor-pointer list-none text-sm font-bold text-white [&::-webkit-details-marker]:hidden">
-                  {item.q}
-                  <ChevronDown className="w-4 h-4 text-[#FFD43B] shrink-0 transition-transform group-open:rotate-180" />
+        <section className="space-y-4">
+          <h2 className="text-xl font-bold">Frequently asked questions</h2>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {FAQS.map(([q, a]) => (
+              <details key={q} className="group bg-[#242934] border border-white/15 rounded-2xl p-4">
+                <summary className="flex justify-between gap-3 cursor-pointer list-none text-sm font-bold">
+                  {q}
+                  <ChevronDown className="w-4 h-4 text-[#FFD43B] shrink-0 group-open:rotate-180" />
                 </summary>
-                <p className="text-xs text-slate-300 leading-relaxed mt-3">
-                  {item.a}
-                </p>
+                <p className="text-xs text-slate-300 leading-relaxed mt-3">{a}</p>
               </details>
             ))}
           </div>
         </section>
       </main>
 
+      {popup}
+
       <footer className="border-t border-white/15 py-5 text-center text-[11px] text-slate-400">
         © {year ?? ""} The SP Food, Faisalabad. All rights reserved.
       </footer>
-
-      {/* Success popup */}
-      {showSuccessModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm"
-          onClick={() => setShowSuccessModal(false)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="success-title"
-            aria-describedby="success-desc"
-            onClick={(e) => e.stopPropagation()}
-            className="relative w-full max-w-md bg-[#242934] border border-white/15 rounded-3xl p-7 shadow-2xl text-center space-y-4"
-          >
-            <button
-              type="button"
-              onClick={() => setShowSuccessModal(false)}
-              aria-label="Close"
-              className="absolute top-4 right-4 w-8 h-8 inline-flex items-center justify-center rounded-full bg-[#2E3442] hover:bg-white/15 border border-white/15 transition-colors"
-            >
-              <X className="w-4 h-4 text-slate-200" />
-            </button>
-
-            <div className="w-16 h-16 mx-auto rounded-full bg-emerald-400/15 border border-emerald-400/40 flex items-center justify-center">
-              <CheckCircle2 className="w-9 h-9 text-emerald-400" />
-            </div>
-
-            <h2 id="success-title" className="text-xl font-extrabold text-white">
-              Thank you for applying!
-            </h2>
-            <p className="text-sm font-semibold text-emerald-400 -mt-2">
-              Your application was submitted successfully.
-            </p>
-
-            <p
-              id="success-desc"
-              className="text-xs sm:text-sm text-slate-200 leading-relaxed"
-            >
-              Thank you, <strong>{fullName.trim()}</strong>. Our Faisalabad
-              onboarding team will call you on{" "}
-              <span className="text-[#FFD43B] font-semibold">{phone}</span>{" "}
-              within 24 hours.
-            </p>
-
-            <div className="flex flex-col sm:flex-row gap-2.5 justify-center pt-2">
-              <button
-                ref={modalButtonRef}
-                type="button"
-                onClick={() => setShowSuccessModal(false)}
-                className="inline-flex items-center justify-center bg-[#FF6B2B] hover:bg-[#ff5714] text-white text-xs font-bold px-6 py-3 rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FFD43B]"
-              >
-                Done
-              </button>
-              <Link
-                href="/"
-                className="inline-flex items-center justify-center bg-[#2E3442] hover:bg-white/15 border border-white/15 text-white text-xs font-bold px-6 py-3 rounded-full transition-colors"
-              >
-                Back to Storefront
-              </Link>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

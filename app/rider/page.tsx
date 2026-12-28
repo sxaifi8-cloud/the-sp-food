@@ -32,6 +32,8 @@ interface RiderOrder {
   rider_name: string | null;
   rider_phone: string | null;
   restaurants: { name: string; area: string } | null;
+  payment_method?: string | null;
+  payment_status?: string | null;
 }
 
 interface CustomerDetails {
@@ -114,19 +116,29 @@ export default function RiderPage() {
     if (!userId) return;
     const supabase = createClient();
 
-    const { data, error } = await supabase
-      .from("orders")
-      .select(
-        `
-        id, status, customer_name, delivery_area,
-        total_amount, created_at,
-        rider_id, rider_name, rider_phone,
-        restaurants ( name, area )
-      `
-      )
-      .in("status", ["ready", "picked_up"])
-      .or(`status.eq.ready,rider_id.eq.${userId}`)
-      .order("created_at", { ascending: true });
+    const coreCols = `
+      id, status, customer_name, delivery_area,
+      total_amount, created_at,
+      rider_id, rider_name, rider_phone,
+      restaurants ( name, area )
+    `;
+
+    const query = (cols: string) =>
+      supabase
+        .from("orders")
+        .select(cols)
+        .in("status", ["ready", "picked_up"])
+        .or(`status.eq.ready,rider_id.eq.${userId}`)
+        .order("created_at", { ascending: true });
+
+    let { data, error } = await query(
+      `${coreCols}, payment_method, payment_status`
+    );
+
+    // Older databases without payment columns only have cash orders
+    if (error && error.message.includes("payment_")) {
+      ({ data, error } = await query(coreCols));
+    }
 
     if (error || !data) {
       setLoading(false);
@@ -258,7 +270,7 @@ export default function RiderPage() {
     }
   };
 
-  const handleMarkDelivered = async (orderId: string) => {
+  const handleMarkDelivered = async (orderId: string, isCod: boolean) => {
     setUpdatingId(orderId);
     const supabase = createClient();
     const { error } = await supabase
@@ -267,7 +279,17 @@ export default function RiderPage() {
       .eq("id", orderId)
       .eq("rider_id", userId);
 
-    if (error) alert(`Could not update order: ${error.message}`);
+    if (error) {
+      alert(`Could not update order: ${error.message}`);
+    } else if (isCod) {
+      // Separate update, so a blocked payment column never blocks delivery
+      const { error: payError } = await supabase
+        .from("orders")
+        .update({ payment_status: "paid" })
+        .eq("id", orderId)
+        .eq("rider_id", userId);
+      if (payError) console.error("Payment status update failed:", payError);
+    }
 
     await fetchOrders();
     setUpdatingId(null);
@@ -425,6 +447,8 @@ export default function RiderPage() {
             const isMine =
               order.status === "picked_up" && order.rider_id === userId;
             const d = details[order.id];
+            const isCod = (order.payment_method || "cod") === "cod";
+            const isVerified = order.payment_status === "paid";
             const fullName = d?.customer_name || order.customer_name || "";
             const waNumber = formatWhatsAppNumber(d?.customer_phone ?? null);
             const waMessage = encodeURIComponent(
@@ -433,7 +457,7 @@ export default function RiderPage() {
               }. I am on the way with your order #${order.id.slice(
                 0,
                 6
-              )} (COD: Rs. ${order.total_amount}).`
+              )}${isCod ? ` (COD: Rs. ${order.total_amount})` : ""}.`
             );
 
             return (
@@ -504,7 +528,11 @@ export default function RiderPage() {
                 <div className="flex items-center justify-between bg-[#FFD43B]/15 border border-[#FFD43B]/40 rounded-xl px-4 py-3">
                   <span className="text-xs font-bold text-[#FFD43B] flex items-center gap-1.5 uppercase tracking-wider">
                     <Banknote className="w-4 h-4" />
-                    Collect Cash (COD)
+                    {isCod
+                      ? "Collect Cash (COD)"
+                      : isVerified
+                        ? "Paid online: collect nothing"
+                        : "Online transfer: do not collect cash"}
                   </span>
                   <span className="text-lg font-extrabold text-white">
                     Rs. {order.total_amount}
@@ -547,11 +575,11 @@ export default function RiderPage() {
                   <button
                     type="button"
                     disabled={updatingId === order.id}
-                    onClick={() => handleMarkDelivered(order.id)}
+                    onClick={() => handleMarkDelivered(order.id, isCod)}
                     className="w-full bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-extrabold py-3.5 rounded-xl flex items-center justify-center gap-2 transition-colors cursor-pointer"
                   >
                     <CheckCircle2 className="w-5 h-5" />
-                    Mark Delivered &amp; Cash Collected
+                    {isCod ? "Mark Delivered & Cash Collected" : "Mark Delivered"}
                   </button>
                 )}
               </div>

@@ -45,9 +45,10 @@ body {
   transition: background-color 0.2s ease, color 0.2s ease;
 }
 
+/* Highlighted text: always readable (dark text on light theme, white on dark) */
 ::selection {
   background-color: rgba(255, 107, 43, 0.35);
-  color: #FFD43B;
+  color: var(--foreground);
 }
 
 /* Automatic Warm Cream (Light) & Charcoal (Dark) mapping across existing pages */

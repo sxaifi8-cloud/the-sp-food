@@ -22,6 +22,7 @@ import {
   TrendingUp,
   Pencil,
   AlertTriangle,
+  Bike,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 
@@ -47,33 +48,45 @@ const CUISINE_OPTIONS = [
   "Desserts & Shakes",
 ];
 
+// Removes apostrophes and "No." so every spelling of a zone matches
+function normalizeZone(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/['’]/g, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .replace(/\bno\b/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 function isPhaseOneZone(inputArea: string): boolean {
-  const normalized = inputArea.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-  if (!normalized) return false;
+  const normalized = ` ${normalizeZone(inputArea)} `;
 
   const aliases = [
-    "satiana road",
+    ...PHASE_ONE_ZONES,
     "satyana road",
     "satiana",
-    "madina town",
-    "peoples colony 1",
-    "people's colony 1",
-    "people's colony no. 1",
     "pc 1",
-    "peoples colony 2",
-    "people's colony 2",
-    "people's colony no. 2",
     "pc 2",
-    "samnabad",
-    "d ground",
-    "canal road",
-    "kohinoor",
   ];
 
-  return aliases.some(
-    (alias) => normalized === alias || normalized.includes(alias)
+  return aliases.some((alias) =>
+    normalized.includes(` ${normalizeZone(alias)} `)
   );
 }
+
+const DELIVERY_OPTIONS = [
+  {
+    value: "spfood",
+    title: "Use The SP Food riders",
+    text: "Our thespfood.pk riders pick up and deliver your orders.",
+  },
+  {
+    value: "own",
+    title: "We have our own riders",
+    text: "Your restaurant delivers its own orders.",
+  },
+];
 
 async function compressImageFile(file: File): Promise<Blob> {
   return new Promise((resolve) => {
@@ -101,6 +114,8 @@ export default function PartnerApplicationPage() {
   const [ownerPhone, setOwnerPhone] = useState("");
   const [ownerEmail, setOwnerEmail] = useState("");
   const [area, setArea] = useState("Satiana Road");
+  const [address, setAddress] = useState("");
+  const [deliveryMode, setDeliveryMode] = useState("spfood");
   const [cuisine, setCuisine] = useState("Burgers & Fast Food");
   const [deliveryTime, setDeliveryTime] = useState("25-35 min");
   const [discountInput, setDiscountInput] = useState("0");
@@ -114,6 +129,7 @@ export default function PartnerApplicationPage() {
   const [submittedComingSoon, setSubmittedComingSoon] = useState(false);
   const [error, setError] = useState("");
   const [emailExistsAlert, setEmailExistsAlert] = useState("");
+  const [showDuplicatePopup, setShowDuplicatePopup] = useState(false);
   const [emailWarning, setEmailWarning] = useState("");
 
   const zoneActiveInPhaseOne = isPhaseOneZone(area);
@@ -173,6 +189,12 @@ export default function PartnerApplicationPage() {
     }
   };
 
+  const showDuplicate = (message: string) => {
+    setEmailExistsAlert(message);
+    setShowDuplicatePopup(true);
+    setSubmitting(false);
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitting(true);
@@ -189,6 +211,7 @@ export default function PartnerApplicationPage() {
     const cleanOwnerPhone = ownerPhone.trim();
     const cleanOwnerEmail = ownerEmail.trim().toLowerCase();
     const cleanArea = area.trim();
+    const cleanAddress = address.trim().replace(/\s+/g, " ");
     const cleanCuisine = cuisine.trim();
     const cleanDeliveryTime = deliveryTime.trim();
     const cleanDealBanner = dealBanner.trim() || null;
@@ -197,39 +220,52 @@ export default function PartnerApplicationPage() {
     const inPhaseOne = isPhaseOneZone(cleanArea);
     const initialStatus = inPhaseOne ? "pending" : "coming_soon";
 
-    const supabase = createClient();
+    if (cleanOwnerPhone.replace(/\D/g, "").length < 10) {
+      setError("Enter a full phone number, e.g. 0300 1234567.");
+      setSubmitting(false);
+      return;
+    }
 
-    // 1. Check only active applications or non-archived restaurants
-    const [{ data: existingRequest }, { data: existingRestaurant }] =
-      await Promise.all([
-        supabase
-          .from("partner_requests")
-          .select("id, restaurant_name, status")
-          .ilike("owner_email", cleanOwnerEmail)
-          .in("status", ["pending", "approved", "coming_soon"])
-          .limit(1)
-          .maybeSingle(),
-        supabase
-          .from("restaurants")
-          .select("id, name, is_archived")
-          .ilike("owner_email", cleanOwnerEmail)
-          .limit(1)
-          .maybeSingle(),
-      ]);
-
-    if (existingRestaurant && !existingRestaurant.is_archived) {
-      setEmailExistsAlert(
-        `A restaurant account ("${existingRestaurant.name}") is already created with ${cleanOwnerEmail}. Please sign in to open your Kitchen Portal instead of creating a duplicate account.`
+    if (cleanAddress.length < 10) {
+      setError(
+        "Enter the complete address: shop number, street and nearest landmark."
       );
       setSubmitting(false);
       return;
     }
 
-    if (existingRequest) {
-      setEmailExistsAlert(
-        `An application for "${existingRequest.restaurant_name}" (${existingRequest.status}) is already created with ${cleanOwnerEmail}. Please sign in or contact Faisalabad support if you need help.`
-      );
+    const supabase = createClient();
+
+    // 1. Check email, phone and restaurant location for duplicates
+    const { data: found, error: checkErr } = await supabase.rpc(
+      "check_partner_duplicate",
+      {
+        p_email: cleanOwnerEmail,
+        p_phone: cleanOwnerPhone,
+        p_name: cleanRestaurantName,
+        p_area: cleanArea,
+        p_address: cleanAddress,
+      }
+    );
+
+    if (checkErr) {
+      setError(`We could not check your details: ${checkErr.message}`);
       setSubmitting(false);
+      return;
+    }
+
+    const matches = (found as string[] | null) ?? [];
+    if (matches.length > 0) {
+      const labels: Record<string, string> = {
+        email: `email address (${cleanOwnerEmail})`,
+        phone: `phone number (${cleanOwnerPhone})`,
+        restaurant: `restaurant name at this location (${cleanRestaurantName})`,
+      };
+      showDuplicate(
+        `Already registered: ${matches
+          .map((m) => labels[m] ?? m)
+          .join(", ")}. Your application was not submitted. Please sign in or contact Faisalabad support if you need help.`
+      );
       return;
     }
 
@@ -243,6 +279,8 @@ export default function PartnerApplicationPage() {
         owner_phone: cleanOwnerPhone,
         owner_email: cleanOwnerEmail,
         area: cleanArea,
+        address: cleanAddress,
+        delivery_mode: deliveryMode,
         cuisine: cleanCuisine,
         delivery_time: cleanDeliveryTime,
         discount_percent: parsedDiscount,
@@ -258,13 +296,13 @@ export default function PartnerApplicationPage() {
         insertErr.message.toLowerCase().includes("duplicate") ||
         insertErr.message.toLowerCase().includes("unique")
       ) {
-        setEmailExistsAlert(
-          `An account or application is already created with ${cleanOwnerEmail}. Please sign in to access your Kitchen Portal.`
+        showDuplicate(
+          `An account or application is already created with these details. Please sign in to access your Kitchen Portal.`
         );
       } else {
         setError(insertErr.message);
+        setSubmitting(false);
       }
-      setSubmitting(false);
       return;
     }
 
@@ -279,6 +317,8 @@ export default function PartnerApplicationPage() {
             owner_phone: cleanOwnerPhone,
             owner_email: cleanOwnerEmail,
             area: cleanArea,
+            address: cleanAddress,
+            delivery_mode: deliveryMode,
             cuisine: cleanCuisine,
             delivery_time: cleanDeliveryTime,
             discount_percent: parsedDiscount,
@@ -322,7 +362,9 @@ export default function PartnerApplicationPage() {
     const whatsappMessage = encodeURIComponent(
       `Salam The SP Food Team! ${
         submittedComingSoon ? "Expansion zone" : "Phase-1"
-      } kitchen application:\n• Restaurant: ${restaurantName} (${area}, Faisalabad)\n• Owner: ${ownerName}\n• WhatsApp: ${ownerPhone}\n• Email: ${ownerEmail}`
+      } kitchen application:\n• Restaurant: ${restaurantName} (${area}, Faisalabad)\n• Address: ${address}\n• Delivery: ${
+        deliveryMode === "own" ? "Own riders" : "SP Food riders"
+      }\n• Owner: ${ownerName}\n• WhatsApp: ${ownerPhone}\n• Email: ${ownerEmail}`
     );
 
     return (
@@ -737,7 +779,60 @@ export default function PartnerApplicationPage() {
                   application to join our expansion list.
                 </p>
               )}
+
+              {/* Complete street address */}
+              <div>
+                <label className="block text-xs font-bold text-zinc-900 mb-1.5">
+                  Complete Address *
+                </label>
+                <textarea
+                  required
+                  rows={2}
+                  maxLength={250}
+                  value={address}
+                  onChange={(e) => setAddress(e.target.value)}
+                  placeholder="Shop no., street, block, nearest landmark. e.g. Shop 12, Main Bazar, near Allied Bank"
+                  className="w-full bg-white border border-stone-300 rounded-xl px-3.5 py-2.5 text-sm text-zinc-900 placeholder:text-zinc-400 outline-none focus:border-[#D94E1F]"
+                />
+              </div>
             </div>
+
+            {/* Who delivers the orders */}
+            <fieldset className="space-y-2">
+              <legend className="text-xs font-bold text-zinc-900 mb-1.5 flex items-center gap-1.5">
+                <Bike className="w-4 h-4 text-[#D94E1F]" />
+                Who will deliver your orders? *
+              </legend>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {DELIVERY_OPTIONS.map((option) => (
+                  <label
+                    key={option.value}
+                    className={`cursor-pointer flex items-start gap-3 rounded-xl border p-3.5 transition-colors ${
+                      deliveryMode === option.value
+                        ? "bg-orange-50 border-[#D94E1F]"
+                        : "bg-[#FAF7F2] border-stone-300 hover:border-[#D94E1F]"
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="delivery_mode"
+                      value={option.value}
+                      checked={deliveryMode === option.value}
+                      onChange={() => setDeliveryMode(option.value)}
+                      className="mt-0.5 accent-[#D94E1F]"
+                    />
+                    <span>
+                      <span className="block text-xs font-bold text-zinc-900">
+                        {option.title}
+                      </span>
+                      <span className="block text-[11px] text-zinc-600 mt-0.5">
+                        {option.text}
+                      </span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
@@ -906,6 +1001,31 @@ export default function PartnerApplicationPage() {
           </div>
         </form>
       </main>
+
+      {/* Duplicate registration popup */}
+      {showDuplicatePopup && emailExistsAlert && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            className="w-full max-w-sm bg-white rounded-2xl p-6 space-y-4 text-center"
+          >
+            <AlertTriangle className="w-12 h-12 text-[#D94E1F] mx-auto" />
+            <h2 className="text-lg font-extrabold text-zinc-900">
+              Already Registered
+            </h2>
+            <p className="text-sm text-zinc-600">{emailExistsAlert}</p>
+            <button
+              type="button"
+              autoFocus
+              onClick={() => setShowDuplicatePopup(false)}
+              className="w-full bg-[#D94E1F] hover:bg-[#BD3F14] text-white text-sm font-bold py-2.5 rounded-full cursor-pointer"
+            >
+              Check My Details
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

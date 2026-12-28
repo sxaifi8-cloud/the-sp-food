@@ -1,3 +1,4 @@
+// FILE: app/order/[id]/page.tsx
 "use client";
 
 import { useEffect, useState, useCallback, use, Suspense } from "react";
@@ -47,6 +48,7 @@ interface TrackedOrder {
   last_location_at: string | null;
   restaurants: { name: string; area: string; delivery_time: string } | null;
   order_items: OrderItemRow[];
+  payment_method?: string | null;
 }
 
 const STEPS = [
@@ -76,19 +78,20 @@ function OrderTrackingContent({
 
   const fetchOrder = useCallback(async () => {
     const supabase = createClient();
-    const { data } = await supabase
-      .from("orders")
-      .select(
-        `
-        id, status, customer_name, customer_phone, delivery_address,
-        delivery_fee, total_amount, created_at,
-        rider_name, rider_phone, rider_lat, rider_lng, last_location_at,
-        restaurants ( name, area, delivery_time ),
-        order_items ( id, quantity, price, menu_items ( name ) )
-      `
-      )
-      .eq("id", id)
-      .single();
+    const cols = `
+      id, status, customer_name, customer_phone, delivery_address,
+      delivery_fee, total_amount, created_at,
+      rider_name, rider_phone, rider_lat, rider_lng, last_location_at,
+      restaurants ( name, area, delivery_time ),
+      order_items ( id, quantity, price, menu_items ( name ) )
+    `;
+    const query = (select: string) =>
+      supabase.from("orders").select(select).eq("id", id).single();
+
+    let { data, error } = await query(`${cols}, payment_method`);
+    if (error && error.message.includes("payment_method")) {
+      ({ data } = await query(cols));
+    }
 
     if (data) setOrder(data as unknown as TrackedOrder);
     setLoading(false);
@@ -97,8 +100,12 @@ function OrderTrackingContent({
   useEffect(() => {
     fetchOrder();
 
-    // Update elapsed timer every 30s
-    const timer = setInterval(() => setNow(Date.now()), 30000);
+    // Update the elapsed timer and order every 30s
+    // Also refetches, in case live updates are not enabled
+    const timer = setInterval(() => {
+      setNow(Date.now());
+      fetchOrder();
+    }, 30000);
 
     const supabase = createClient();
     const channel = supabase
@@ -123,7 +130,7 @@ function OrderTrackingContent({
 
   if (loading) {
     return (
-      <div className="min-h-screen max-w-2xl mx-auto p-6 text-zinc-400">
+      <div className="min-h-screen max-w-2xl mx-auto p-6 text-zinc-600">
         Loading live order status...
       </div>
     );
@@ -132,8 +139,8 @@ function OrderTrackingContent({
   if (!order) {
     return (
       <div className="min-h-screen max-w-2xl mx-auto p-6 text-center">
-        <p className="text-zinc-400">Order not found.</p>
-        <Link href="/" className="text-[#FF5A1F] underline mt-3 inline-block">
+        <p className="text-zinc-600">Order not found.</p>
+        <Link href="/" className="text-[#D94E1F] underline mt-3 inline-block">
           Back to Home
         </Link>
       </div>
@@ -155,6 +162,11 @@ function OrderTrackingContent({
   const deliveryFee =
     order.delivery_fee || Math.max(0, order.total_amount - subtotal);
 
+  // Anything taken off the bill (SP Points)
+  const discount = Math.max(0, subtotal + deliveryFee - order.total_amount);
+  const isCod = (order.payment_method || "cod") === "cod";
+  const isFinished = ["delivered", "cancelled"].includes(order.status);
+
   const riderWa = formatWhatsAppNumber(order.rider_phone);
   const riderWaText = encodeURIComponent(
     `Salam ${order.rider_name || ""}, I'm checking on my SP Food order #${order.id.slice(0, 6)}.`
@@ -167,13 +179,13 @@ function OrderTrackingContent({
         <div className="flex items-center gap-3">
           <Link
             href="/"
-            className="bg-[#181B20] border border-white/10 p-2 rounded-full text-white hover:border-[#FF5A1F]"
+            className="bg-white border border-stone-200 p-2 rounded-full text-zinc-900 hover:border-[#D94E1F]"
           >
             <ArrowLeft className="w-5 h-5" />
           </Link>
           <div>
-            <h1 className="text-xl font-bold text-white">Live Order Tracking</h1>
-            <p className="text-xs text-zinc-400 font-mono">
+            <h1 className="text-xl font-bold text-zinc-900">Live Order Tracking</h1>
+            <p className="text-xs text-zinc-600 font-mono">
               #{order.id.slice(0, 8)} • {order.restaurants?.name} (
               {order.restaurants?.area})
             </p>
@@ -181,8 +193,8 @@ function OrderTrackingContent({
         </div>
 
         <div className="text-right">
-          <p className="text-[11px] text-zinc-500">Placed</p>
-          <p className="text-xs font-semibold text-zinc-200">
+          <p className="text-[11px] text-zinc-600">Placed</p>
+          <p className="text-xs font-semibold text-zinc-800">
             {new Date(order.created_at).toLocaleTimeString([], {
               hour: "2-digit",
               minute: "2-digit",
@@ -193,19 +205,27 @@ function OrderTrackingContent({
 
       {/* Delayed Alert Banner */}
       {isDelayed && (
-        <div className="bg-amber-500/10 border border-amber-500/30 rounded-2xl p-4 text-xs text-amber-300">
+        <div className="bg-amber-500/10 border border-amber-500/30 rounded-2xl p-4 text-xs text-amber-800">
           <strong>Taking longer than usual ({minutesElapsed} mins):</strong>{" "}
-          Your order is still active. You can contact the rider below for an immediate update.
+          Your order is still active. {order.rider_name
+            ? "You can contact the rider below."
+            : "A rider has not been assigned yet."}
+        </div>
+      )}
+
+      {order.status === "cancelled" && (
+        <div className="bg-rose-50 border border-rose-200 rounded-2xl p-4 text-sm text-rose-800 font-semibold">
+          This order was cancelled.
         </div>
       )}
 
       {/* Live Progress Timeline */}
-      <div className="bg-[#181B20] border border-white/10 rounded-2xl p-5">
+      <div className="bg-white border border-stone-200 rounded-2xl p-5">
         <div className="flex items-center justify-between mb-5">
-          <span className="text-xs uppercase tracking-wider text-zinc-400 font-semibold">
-            Order Status • {minutesElapsed} min elapsed
+          <span className="text-xs uppercase tracking-wider text-zinc-600 font-semibold">
+            Order Status{!isFinished && ` • ${minutesElapsed} min elapsed`}
           </span>
-          <span className="text-xs text-[#FF5A1F] font-semibold">
+          <span className="text-xs text-[#D94E1F] font-semibold">
             Est. {order.restaurants?.delivery_time || "25-35 min"}
           </span>
         </div>
@@ -221,8 +241,8 @@ function OrderTrackingContent({
                 <div
                   className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 border ${
                     isCompleted
-                      ? "bg-[#FF5A1F] border-[#FF5A1F] text-white"
-                      : "bg-[#0F1115] border-white/10 text-zinc-600"
+                      ? "bg-[#D94E1F] border-[#D94E1F] text-white"
+                      : "bg-[#FAF7F2] border-stone-200 text-zinc-400"
                   }`}
                 >
                   <Icon className="w-4 h-4" />
@@ -230,14 +250,14 @@ function OrderTrackingContent({
                 <div className="flex-1">
                   <p
                     className={`text-sm font-semibold ${
-                      isCompleted ? "text-white" : "text-zinc-500"
+                      isCompleted ? "text-zinc-900" : "text-zinc-600"
                     }`}
                   >
                     {step.label}
                   </p>
-                  <p className="text-xs text-zinc-500">
+                  <p className="text-xs text-zinc-600">
                     {isCurrent && order.status !== "delivered" ? (
-                      <span className="text-[#FF5A1F]">{step.desc}</span>
+                      <span className="text-[#D94E1F]">{step.desc}</span>
                     ) : (
                       step.desc
                     )}
@@ -250,16 +270,16 @@ function OrderTrackingContent({
       </div>
 
       {/* Rider Details & Embedded Live Map */}
-      {order.rider_name && (
-        <div className="bg-[#181B20] border border-white/10 rounded-2xl p-5 space-y-4">
+      {order.rider_name && !isFinished && (
+        <div className="bg-white border border-stone-200 rounded-2xl p-5 space-y-4">
           <div className="flex items-center justify-between gap-3">
             <div>
-              <p className="text-xs text-zinc-400">Assigned Rider</p>
-              <h2 className="text-base font-bold text-white capitalize">
+              <p className="text-xs text-zinc-600">Assigned Rider</p>
+              <h2 className="text-base font-bold text-zinc-900 capitalize">
                 {order.rider_name}
               </h2>
               {order.last_location_at && (
-                <p className="text-[11px] text-emerald-400 flex items-center gap-1 mt-0.5">
+                <p className="text-[11px] text-emerald-700 flex items-center gap-1 mt-0.5">
                   <Navigation className="w-3 h-3" />
                   GPS updated{" "}
                   {new Date(order.last_location_at).toLocaleTimeString([], {
@@ -276,14 +296,14 @@ function OrderTrackingContent({
                   href={`https://wa.me/${riderWa}?text=${riderWaText}`}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="flex items-center gap-1.5 bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/30 text-emerald-400 text-xs font-semibold px-3 py-2 rounded-full transition-colors"
+                  className="flex items-center gap-1.5 bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/30 text-emerald-700 text-xs font-semibold px-3 py-2 rounded-full transition-colors"
                 >
                   <MessageCircle className="w-3.5 h-3.5" />
                   WhatsApp
                 </a>
                 <a
                   href={`tel:${order.rider_phone}`}
-                  className="flex items-center gap-1.5 bg-[#FF5A1F] hover:bg-[#e04e18] text-white text-xs font-semibold px-3.5 py-2 rounded-full transition-colors"
+                  className="flex items-center gap-1.5 bg-[#D94E1F] hover:bg-[#BD3F14] text-white text-xs font-semibold px-3.5 py-2 rounded-full transition-colors"
                 >
                   <Phone className="w-3.5 h-3.5" />
                   Call
@@ -294,7 +314,7 @@ function OrderTrackingContent({
 
           {order.rider_lat && order.rider_lng ? (
             <div className="space-y-2.5">
-              <div className="w-full h-52 rounded-xl overflow-hidden border border-white/10 bg-zinc-900">
+              <div className="w-full h-52 rounded-xl overflow-hidden border border-stone-200 bg-stone-100">
                 <iframe
                   title="Rider Live Location"
                   width="100%"
@@ -308,7 +328,7 @@ function OrderTrackingContent({
                 href={`https://www.google.com/maps?q=${order.rider_lat},${order.rider_lng}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="w-full flex items-center justify-between bg-[#0F1115] hover:bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 text-xs text-emerald-400 font-medium transition-colors"
+                className="w-full flex items-center justify-between bg-[#FAF7F2] hover:bg-stone-100 border border-stone-200 rounded-xl px-4 py-2.5 text-xs text-emerald-700 font-medium transition-colors"
               >
                 <span className="flex items-center gap-2">
                   <MapPin className="w-4 h-4" />
@@ -318,7 +338,7 @@ function OrderTrackingContent({
               </a>
             </div>
           ) : (
-            <p className="text-xs text-zinc-500">
+            <p className="text-xs text-zinc-600">
               Waiting for rider GPS signal...
             </p>
           )}
@@ -326,9 +346,9 @@ function OrderTrackingContent({
       )}
 
       {/* Full Itemized Receipt & Delivery Info */}
-      <div className="bg-[#181B20] border border-white/10 rounded-2xl p-5 space-y-4 text-sm">
-        <div className="flex items-center gap-2 text-xs uppercase tracking-wider text-zinc-400 font-semibold border-b border-white/10 pb-2.5">
-          <Receipt className="w-4 h-4 text-[#FF5A1F]" />
+      <div className="bg-white border border-stone-200 rounded-2xl p-5 space-y-4 text-sm">
+        <div className="flex items-center gap-2 text-xs uppercase tracking-wider text-zinc-600 font-semibold border-b border-stone-200 pb-2.5">
+          <Receipt className="w-4 h-4 text-[#D94E1F]" />
           Order Receipt
         </div>
 
@@ -336,39 +356,45 @@ function OrderTrackingContent({
           {order.order_items.map((item) => (
             <div
               key={item.id}
-              className="flex items-center justify-between text-zinc-200"
+              className="flex items-center justify-between text-zinc-800"
             >
               <span>
-                <span className="text-[#FF5A1F] font-bold mr-2">
+                <span className="text-[#D94E1F] font-bold mr-2">
                   {item.quantity}x
                 </span>
                 {item.menu_items?.name || "Menu Item"}
               </span>
-              <span className="text-zinc-400">
+              <span className="text-zinc-600">
                 Rs. {item.price * item.quantity}
               </span>
             </div>
           ))}
         </div>
 
-        <div className="border-t border-white/10 pt-3 space-y-1.5 text-xs">
-          <div className="flex justify-between text-zinc-400">
+        <div className="border-t border-stone-200 pt-3 space-y-1.5 text-xs">
+          <div className="flex justify-between text-zinc-600">
             <span>Subtotal</span>
             <span>Rs. {subtotal}</span>
           </div>
-          <div className="flex justify-between text-zinc-400">
+          <div className="flex justify-between text-zinc-600">
             <span>Delivery Fee</span>
             <span>Rs. {deliveryFee}</span>
           </div>
-          <div className="flex justify-between text-base font-bold text-white pt-2">
-            <span>Total (Cash on Delivery)</span>
-            <span className="text-[#FF5A1F]">Rs. {order.total_amount}</span>
+          {discount > 0 && (
+            <div className="flex justify-between text-emerald-700">
+              <span>Discount</span>
+              <span>- Rs. {discount}</span>
+            </div>
+          )}
+          <div className="flex justify-between text-base font-bold text-zinc-900 pt-2">
+            <span>Total ({isCod ? "Cash on Delivery" : "Online Transfer"})</span>
+            <span className="text-[#D94E1F]">Rs. {order.total_amount}</span>
           </div>
         </div>
 
-        <div className="border-t border-white/10 pt-3 text-xs space-y-1">
-          <p className="text-zinc-500">Delivering to ({order.customer_name})</p>
-          <p className="text-zinc-200">{order.delivery_address}</p>
+        <div className="border-t border-stone-200 pt-3 text-xs space-y-1">
+          <p className="text-zinc-600">Delivering to ({order.customer_name})</p>
+          <p className="text-zinc-800">{order.delivery_address}</p>
         </div>
       </div>
     </div>
@@ -383,12 +409,14 @@ export default function OrderTrackingPage({
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen max-w-2xl mx-auto p-6 text-zinc-400">
+        <div className="min-h-screen max-w-2xl mx-auto p-6 text-zinc-600">
           Loading live order status...
         </div>
       }
     >
-      <OrderTrackingContent params={params} />
+      <div className="min-h-screen bg-[#FAF7F2] text-zinc-900">
+        <OrderTrackingContent params={params} />
+      </div>
     </Suspense>
   );
 }

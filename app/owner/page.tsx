@@ -1,7 +1,7 @@
 // FILE: app/owner/page.tsx
 "use client";
 
-import { useEffect, useState, useCallback, useMemo } from "react";
+import { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -69,6 +69,19 @@ interface KitchenOrder {
   payment_method?: string | null;
   payment_status?: string | null;
   payment_reference?: string | null;
+  delivery_fee?: number | null;
+  order_items?: { quantity: number; price: number }[] | null;
+}
+
+// What the restaurant actually sold: food only, without the delivery fee
+function foodAmount(o: KitchenOrder) {
+  if (o.order_items?.length) {
+    return o.order_items.reduce(
+      (sum, i) => sum + Number(i.price) * i.quantity,
+      0
+    );
+  }
+  return Math.max(0, Number(o.total_amount || 0) - Number(o.delivery_fee || 0));
 }
 
 async function compressImageFile(file: File): Promise<Blob> {
@@ -116,12 +129,44 @@ export default function OwnerPortalPage() {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
 
+  // New-order sound alert (works while this page is open)
+  const [soundOn, setSoundOn] = useState(false);
+  const audioRef = useRef<AudioContext | null>(null);
+  const seenPendingRef = useRef<Set<string>>(new Set());
+
+  const beep = useCallback(() => {
+    const ctx = audioRef.current;
+    if (!ctx) return;
+    [0, 0.35, 0.7].forEach((delay) => {
+      const osc = ctx.createOscillator();
+      osc.frequency.value = 880;
+      osc.connect(ctx.destination);
+      osc.start(ctx.currentTime + delay);
+      osc.stop(ctx.currentTime + delay + 0.2);
+    });
+  }, []);
+
+  const enableSound = () => {
+    audioRef.current = audioRef.current || new AudioContext();
+    audioRef.current.resume();
+    setSoundOn(true);
+    beep();
+  };
+
+  useEffect(() => {
+    const fresh = orders.filter(
+      (o) => o.status === "pending" && !seenPendingRef.current.has(o.id)
+    );
+    fresh.forEach((o) => seenPendingRef.current.add(o.id));
+    if (fresh.length > 0) beep();
+  }, [orders, beep]);
+
   const loadKitchenOrders = useCallback(async (restaurantId?: string) => {
     const supabase = createClient();
 
     const coreCols =
       "id, status, customer_name, total_amount, created_at, restaurant_id";
-    const fullCols = `${coreCols}, delivery_area, rider_name, rider_phone, payment_method, payment_status, payment_reference`;
+    const fullCols = `${coreCols}, delivery_area, rider_name, rider_phone, payment_method, payment_status, payment_reference, delivery_fee, order_items ( quantity, price )`;
 
     let query = supabase
       .from("orders")
@@ -238,50 +283,29 @@ export default function OwnerPortalPage() {
       )
       .subscribe();
 
+    // Backup in case live updates are not enabled for the orders table
+    const poll = setInterval(() => loadKitchenOrders(restaurant?.id), 30000);
+
     return () => {
+      clearInterval(poll);
       supabase.removeChannel(channel);
     };
   }, [status, restaurant?.id, loadKitchenOrders]);
 
   const handleOrderStatusChange = async (
     orderId: string,
-    nextStatus: "preparing" | "ready" | "delivered"
+    nextStatus: "preparing" | "ready"
   ) => {
     setUpdatingOrderId(orderId);
     const supabase = createClient();
-    const updatePayload: Record<string, string> = { status: nextStatus };
-
-    if (nextStatus === "delivered") {
-      updatePayload.payment_status = "paid";
-    }
-
     const { error } = await supabase
       .from("orders")
-      .update(updatePayload)
+      .update({ status: nextStatus })
       .eq("id", orderId);
 
-    if (error && error.message.includes("column")) {
-      await supabase
-        .from("orders")
-        .update({ status: nextStatus })
-        .eq("id", orderId);
-    }
+    if (error) alert(`Could not update order: ${error.message}`);
 
     await loadKitchenOrders(restaurant?.id);
-    setUpdatingOrderId(null);
-  };
-
-  const handleMarkCashCollected = async (orderId: string) => {
-    setUpdatingOrderId(orderId);
-    const supabase = createClient();
-    const { error } = await supabase
-      .from("orders")
-      .update({ payment_status: "paid" })
-      .eq("id", orderId);
-
-    if (!error) {
-      await loadKitchenOrders(restaurant?.id);
-    }
     setUpdatingOrderId(null);
   };
 
@@ -373,14 +397,11 @@ export default function OwnerPortalPage() {
       ["pending", "preparing", "ready", "picked_up"].includes(o.status)
     );
 
-    const grossSales = delivered.reduce(
-      (sum, o) => sum + Number(o.total_amount || 0),
-      0
-    );
+    const grossSales = delivered.reduce((sum, o) => sum + foodAmount(o), 0);
 
     const codSales = delivered
       .filter((o) => (o.payment_method || "cod").toLowerCase() === "cod")
-      .reduce((sum, o) => sum + Number(o.total_amount || 0), 0);
+      .reduce((sum, o) => sum + foodAmount(o), 0);
 
     const onlineSales = Math.max(0, grossSales - codSales);
     const avgOrderValue =
@@ -472,7 +493,7 @@ export default function OwnerPortalPage() {
 
           <div className="flex items-center gap-2 shrink-0">
             <Link
-              href="/admin/menu"
+              href="/owner/menu"
               className="inline-flex items-center gap-1.5 bg-[#F3EFE6] hover:bg-stone-200/80 border border-stone-300 text-xs font-bold text-zinc-900 px-3.5 py-2 rounded-full transition-colors"
             >
               <UtensilsCrossed className="w-3.5 h-3.5 text-[#D94E1F]" />
@@ -507,7 +528,7 @@ export default function OwnerPortalPage() {
                 Store Performance &amp; Sales Analytics
               </h2>
               <p className="text-xs text-zinc-600 mt-0.5">
-                Delivered revenue, order volume, and Cash on Delivery (COD) vs.
+                Delivered food sales (without delivery fees), order volume, and Cash on Delivery (COD) vs.
                 online collection breakdown.
               </p>
             </div>
@@ -574,7 +595,7 @@ export default function OwnerPortalPage() {
                 Rs. {analytics.codSales.toLocaleString()}
               </p>
               <p className="text-[11px] text-zinc-600 mt-0.5">
-                Collected on delivery
+                Food value of cash orders
               </p>
             </div>
 
@@ -598,10 +619,17 @@ export default function OwnerPortalPage() {
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-200 pb-3.5">
             <h2 className="text-base sm:text-lg font-bold text-zinc-900 flex items-center gap-2">
               <ChefHat className="w-5 h-5 text-[#D94E1F]" />
-              Kitchen Orders &amp; Cash Status
+              Kitchen Orders
             </h2>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={enableSound}
+                className="bg-[#F3EFE6] hover:bg-stone-200/80 border border-stone-300 text-xs font-bold text-zinc-900 px-3 py-1.5 rounded-full transition-colors cursor-pointer"
+              >
+                {soundOn ? "Sound alerts on" : "Turn on sound alerts"}
+              </button>
               <div className="inline-flex items-center bg-[#F3EFE6] border border-stone-300 rounded-xl p-1 text-xs font-bold">
                 <button
                   type="button"
@@ -671,7 +699,7 @@ export default function OwnerPortalPage() {
                 const isCod = method === "cod";
                 const isPaid =
                   order.payment_status === "paid" ||
-                  order.status === "delivered";
+                  (isCod && order.status === "delivered");
 
                 return (
                   <div
@@ -694,10 +722,14 @@ export default function OwnerPortalPage() {
                           }`}
                         >
                           {isCod ? "Cash on Delivery" : "Online Transfer"} •{" "}
-                          {isPaid ? "Paid" : "Unpaid"}
+                          {isPaid
+                            ? "Paid"
+                            : isCod
+                              ? "Unpaid"
+                              : "Awaiting verification"}
                         </span>
                         <span className="text-sm font-extrabold text-zinc-900">
-                          Rs. {Number(order.total_amount || 0).toLocaleString()}
+                          Food Rs. {foodAmount(order).toLocaleString()}
                         </span>
                       </div>
 
@@ -730,17 +762,6 @@ export default function OwnerPortalPage() {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
-                      {isCod && !isPaid && order.status !== "cancelled" && (
-                        <button
-                          type="button"
-                          disabled={updatingOrderId === order.id}
-                          onClick={() => handleMarkCashCollected(order.id)}
-                          className="bg-white hover:bg-emerald-50 border border-emerald-300 text-emerald-900 disabled:opacity-50 text-xs font-bold px-3 py-2 rounded-xl transition-colors cursor-pointer"
-                        >
-                          Cash Collected
-                        </button>
-                      )}
-
                       {order.status === "pending" && (
                         <button
                           type="button"

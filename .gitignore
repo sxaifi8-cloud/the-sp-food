@@ -41,3 +41,16 @@ yarn-error.log*
 next-env.d.ts
 
 gh_2.108.0_windows_amd64.msi
+# Backups
+*.backup
+*.backup2
+
+# One-off helper scripts
+add-address.mjs
+add-areas.mjs
+add-pages.mjs
+dim-closed.mjs
+patch.cjs
+rider-address.mjs
+update-explorer.mjs
+update-menu.mjs

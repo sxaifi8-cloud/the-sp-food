@@ -51,6 +51,8 @@ export default function CheckoutPage() {
   const [orderId, setOrderId] = useState<string | null>(null);
   const [confirmedMethod, setConfirmedMethod] =
     useState<PaymentMethodType>("cod");
+  const [confirmedTotal, setConfirmedTotal] = useState(0);
+  const [warning, setWarning] = useState("");
   const [error, setError] = useState("");
 
   // Auto-fill profile details & load SP Points if logged in
@@ -111,7 +113,7 @@ export default function CheckoutPage() {
 
   const handlePlaceOrder = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (items.length === 0) return;
+    if (items.length === 0 || loading) return;
 
     if (paymentMethod === "online_transfer" && !paymentReference.trim()) {
       setError(
@@ -152,8 +154,13 @@ export default function CheckoutPage() {
       .select()
       .single();
 
-    // Graceful fallback if payment columns haven't been added via SQL yet
-    if (orderError && orderError.message.includes("column")) {
+    // Fallback only when the payment columns don't exist yet (cash orders only,
+    // so a transfer reference is never silently dropped)
+    if (
+      paymentMethod === "cod" &&
+      (orderError?.code === "PGRST204" || orderError?.code === "42703") &&
+      orderError.message.includes("payment_")
+    ) {
       const fallbackRes = await supabase
         .from("orders")
         .insert(coreOrderPayload)
@@ -164,7 +171,8 @@ export default function CheckoutPage() {
     }
 
     if (orderError || !order) {
-      setError(orderError?.message || "Failed to place order.");
+      console.error("Order insert failed:", orderError);
+      setError("We couldn't place your order. Please try again or contact us.");
       setLoading(false);
       return;
     }
@@ -176,15 +184,28 @@ export default function CheckoutPage() {
       price: item.price,
     }));
 
-    await supabase.from("order_items").insert(orderItems);
+    const { error: itemsError } = await supabase
+      .from("order_items")
+      .insert(orderItems);
+
+    if (itemsError) {
+      console.error("Order items insert failed:", itemsError);
+      setWarning(
+        "Your order was created, but its dishes were not saved. Please contact us with your Order ID before ordering again."
+      );
+    }
 
     // Deduct redeemed SP Points from the user's profile
     if (userId && pointsDiscount > 0) {
-      await supabase
+      const { error: pointsError } = await supabase
         .from("profiles")
         .update({ points: Math.max(0, availablePoints - pointsDiscount) })
         .eq("id", userId);
+      if (pointsError) console.error("Points update failed:", pointsError);
     }
+
+    // Save the total before the cart is emptied
+    setConfirmedTotal(grandTotal);
 
     clearCart();
     setConfirmedMethod(paymentMethod);
@@ -205,7 +226,7 @@ export default function CheckoutPage() {
               <>
                 Your order has been sent to the kitchen. Please keep{" "}
                 <span className="text-zinc-900 font-bold">
-                  Rs. {grandTotal.toLocaleString()} Cash on Delivery
+                  Rs. {confirmedTotal.toLocaleString()} Cash on Delivery
                 </span>{" "}
                 ready.
               </>
@@ -219,6 +240,11 @@ export default function CheckoutPage() {
               </>
             )}
           </p>
+          {warning && (
+            <p role="alert" className="text-rose-700 font-bold text-sm mt-4">
+              {warning}
+            </p>
+          )}
           <div className="bg-white border border-stone-200 rounded-xl p-4 mt-6 text-xs text-zinc-600 shadow-2xs">
             Order ID:{" "}
             <span className="text-[#D94E1F] font-mono font-extrabold">
@@ -571,7 +597,9 @@ export default function CheckoutPage() {
             </div>
 
             {error && (
-              <p className="text-rose-700 font-bold text-xs pt-2">{error}</p>
+              <p role="alert" className="text-rose-700 font-bold text-xs pt-2">
+                {error}
+              </p>
             )}
 
             <button

@@ -4,6 +4,7 @@
 import { useState, useMemo, useEffect, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import DailyRewardCard from "@/components/DailyRewardCard";
 import {
   MapPin,
   Search,
@@ -34,6 +35,7 @@ import NearbyDishes from "@/components/NearbyDishes";
 import { useCart } from "@/context/CartContext";
 import { createClient } from "@/lib/supabase/client";
 import ThemeToggle from "@/components/ThemeToggle";
+import SiteFooter from "@/components/SiteFooter";
 import type { Restaurant } from "@/types";
 
 interface DiscountProduct {
@@ -626,7 +628,7 @@ export default function RestaurantExplorer({
                   Daily Reward
                 </span>
                 <h3 className="text-lg sm:text-xl font-bold tracking-wide text-white leading-snug">
-                  Win up to Rs. 50 OFF
+                  Win up to Rs. 100-200 OFF
                 </h3>
                 <p className="text-xs font-semibold tracking-wide text-[#FFD43B]">
                   Spin the SP Wheel free every 24 hrs
@@ -951,11 +953,13 @@ export default function RestaurantExplorer({
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
                 {filteredRestaurants.map((restaurant) => {
                   const isFav = favorites.includes(restaurant.id);
+                  const closed =
+                    (restaurant as { is_open?: boolean | null }).is_open === false;
                   return (
                     <Link
                       key={restaurant.id}
                       href={`/restaurants/${restaurant.slug}`}
-                      className="group bg-[#242934] border border-white/15 hover:border-[#FFD43B] rounded-2xl overflow-hidden shadow-lg transition-all duration-200 flex flex-col"
+                      className={`group bg-[#242934] border border-white/15 hover:border-[#FFD43B] rounded-2xl overflow-hidden shadow-lg transition-all duration-200 flex flex-col ${closed ? "grayscale opacity-60" : ""}`}
                     >
                       {/* Large Food Photo Card */}
                       <div className="relative h-48 w-full bg-[#2E3442] overflow-hidden">
@@ -966,6 +970,15 @@ export default function RestaurantExplorer({
                             loading="lazy"
                             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                           />
+                        )}
+
+                        {closed && (
+                          <span
+                            style={{ color: "#fff" }}
+                            className="absolute inset-x-0 bottom-0 bg-black/70 text-xs font-bold text-center py-1.5"
+                          >
+                            Closed right now
+                          </span>
                         )}
 
                         {/* Top Right Favorite Heart Button */}
@@ -1007,7 +1020,7 @@ export default function RestaurantExplorer({
                         <p className="text-xs font-medium tracking-wide text-slate-100 leading-relaxed">
                           From {restaurant.delivery_time} •{" "}
                           <span className="text-[#FFD43B] font-semibold">
-                            {"Rs.".repeat(restaurant.price_tier || 1)}
+                            {["Budget", "Mid-range", "Premium"][(restaurant.price_tier || 1) - 1]}
                           </span>{" "}
                           - {restaurant.cuisine}
                         </p>
@@ -1038,105 +1051,7 @@ export default function RestaurantExplorer({
         </section>
       </main>
 
-      {/* High-Contrast Footer */}
-      <footer className="mt-12 border-t border-white/15 bg-[#242934]">
-        <div className="max-w-6xl mx-auto px-4 py-10 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8 text-xs tracking-wide">
-          {/* Brand */}
-          <div className="space-y-3">
-            <div className="flex items-center gap-3">
-              <img
-                src="/logo.png?v=3"
-                alt="The SP Food"
-                className="w-11 h-11 rounded-full object-cover border-2 border-[#FFD43B] shrink-0"
-              />
-              <span className="font-bold text-lg tracking-wide text-[#FFD43B]">
-                The SP Food
-              </span>
-            </div>
-            <p className="text-slate-100 font-normal leading-relaxed">
-              Faisalabad&apos;s hyper-local food delivery platform serving D
-              Ground, Kohinoor, People&apos;s Colony 1 &amp; 2, Satiana Road,
-              and Madina Town.
-            </p>
-          </div>
-
-          {/* Customer Care */}
-          <div className="space-y-2.5">
-            <h3 className="text-[#FFD43B] font-bold uppercase tracking-widest text-[11px]">
-              Customer Care
-            </h3>
-            <ul className="space-y-2 text-white font-medium">
-              <li>
-                <Link href="/orders" className="hover:text-[#FFD43B]">
-                  Track My Order
-                </Link>
-              </li>
-              <li>
-                <Link href="/complaints" className="hover:text-[#FFD43B]">
-                  Help Center &amp; Complaints
-                </Link>
-              </li>
-              <li>
-                <Link href="/profile" className="hover:text-[#FFD43B]">
-                  SP Spin Rewards
-                </Link>
-              </li>
-            </ul>
-          </div>
-
-          {/* Partner With Us */}
-          <div className="space-y-2.5">
-            <h3 className="text-[#FFD43B] font-bold uppercase tracking-widest text-[11px]">
-              Partner With Us
-            </h3>
-            <ul className="space-y-2 text-white font-medium">
-              <li>
-                <Link href="/partner" className="hover:text-[#FFD43B]">
-                  List Your Restaurant
-                </Link>
-              </li>
-              <li>
-                <Link href="/careers" className="hover:text-[#FFD43B]">
-                  Become a Rider (Careers)
-                </Link>
-              </li>
-              <li>
-                <Link href="/owner" className="hover:text-[#FFD43B]">
-                  Restaurant Owner Studio
-                </Link>
-              </li>
-            </ul>
-          </div>
-
-          {/* Contact */}
-          <div className="space-y-2.5">
-            <h3 className="text-[#FFD43B] font-bold uppercase tracking-widest text-[11px]">
-              Contact (Faisalabad)
-            </h3>
-            <ul className="space-y-2 text-white font-medium">
-              <li className="flex items-start gap-2">
-                <MapPin className="w-4 h-4 text-[#FF8A50] shrink-0 mt-0.5" />
-                <span>D Ground &amp; People&apos;s Colony No. 1, Faisalabad</span>
-              </li>
-              <li className="flex items-center gap-2">
-                <Phone className="w-4 h-4 text-[#FFD43B] shrink-0" />
-                <a href="tel:+923328600449" className="hover:text-[#FFD43B]">
-                  +92 332 860 0449
-                </a>
-              </li>
-              <li className="flex items-center gap-2">
-                <MessageCircle className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span>Daily: 12:00 PM – 2:00 AM</span>
-              </li>
-            </ul>
-          </div>
-        </div>
-
-        <div className="border-t border-white/15 py-4 text-center text-xs font-medium tracking-wider text-slate-100">
-          © {new Date().getFullYear()} The SP Food (thespfood.pk) • All rights
-          reserved.
-        </div>
-      </footer>
+      <SiteFooter />
     </div>
   );
 } 

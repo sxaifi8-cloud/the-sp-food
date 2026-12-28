@@ -40,6 +40,7 @@ import {
 import { createClient } from "@/lib/supabase/client";
 import { FAISALABAD_AREAS } from "@/data/areas";
 import RiderApplicationsPanel from "./RiderApplicationsPanel";
+import AreasPanel from "./AreasPanel";
 
 interface SuperOrderItem {
   id: string;
@@ -512,74 +513,37 @@ export default function SuperAdminPage() {
   ) => {
     e?.stopPropagation();
 
-    const confirmMessage =
-      orderCount > 0
-        ? `"${rest.name}" has ${orderCount} order record(s). Archive & close it while preserving historical order data?`
-        : `Delete "${rest.name}" permanently from The SP Food? This cannot be undone.`;
-
-    if (!window.confirm(confirmMessage)) return;
+    const ok = window.confirm(
+      `Permanently delete "${rest.name}" with its menu and ${orderCount} order(s)? This cannot be undone.`
+    );
+    if (!ok) return;
 
     setRestaurantActionId(rest.id);
     setRestaurantNotice(null);
-    const supabase = createClient();
 
-    if (orderCount > 0) {
-      const { error: archiveErr } = await supabase
-        .from("restaurants")
-        .update({ is_open: false, is_archived: true })
-        .eq("id", rest.id);
+    const { error } = await createClient().rpc(
+      "delete_restaurant_completely",
+      { target_id: rest.id }
+    );
 
-      if (archiveErr) {
-        const { error: closeErr } = await supabase
-          .from("restaurants")
-          .update({ is_open: false })
-          .eq("id", rest.id);
-
-        if (closeErr) {
-          setRestaurantNotice({
-            type: "error",
-            text: `Could not close/archive "${rest.name}": ${closeErr.message}`,
-          });
-        } else {
-          setRestaurantNotice({
-            type: "success",
-            text: `"${rest.name}" was closed (run the SQL migration to enable is_archived hiding).`,
-          });
-        }
-      } else {
-        setRestaurantNotice({
-          type: "success",
-          text: `"${rest.name}" was archived and closed while preserving ${orderCount} historical order(s).`,
-        });
-      }
+    if (error) {
+      setRestaurantNotice({
+        type: "error",
+        text: `Failed to delete "${rest.name}": ${error.message}`,
+      });
     } else {
-      const { error: delErr } = await supabase
-        .from("restaurants")
-        .delete()
-        .eq("id", rest.id);
-
-      if (delErr) {
-        setRestaurantNotice({
-          type: "error",
-          text: `Failed to delete "${rest.name}": ${delErr.message}`,
-        });
-      } else {
-        setRestaurantNotice({
-          type: "success",
-          text: `"${rest.name}" has been deleted.`,
-        });
+      setRestaurantNotice({
+        type: "success",
+        text: `"${rest.name}" has been permanently deleted.`,
+      });
+      if (selectedRestaurantId === rest.id) setSelectedRestaurantId("all");
+      if (activeRestaurant?.id === rest.id) {
+        setDrawerOpen(false);
+        setActiveRestaurant(null);
       }
+      await fetchDashboardData();
     }
 
-    if (selectedRestaurantId === rest.id) {
-      setSelectedRestaurantId("all");
-    }
-    if (activeRestaurant?.id === rest.id) {
-      setDrawerOpen(false);
-      setActiveRestaurant(null);
-    }
-
-    await fetchDashboardData();
     setRestaurantActionId(null);
   };
 
@@ -1563,6 +1527,8 @@ export default function SuperAdminPage() {
           </section>
         )}
 
+        <AreasPanel />
+
         {/* RESTAURANTS DIRECTORY */}
         <section className="bg-white border border-stone-200/90 rounded-2xl overflow-hidden shadow-2xs">
           <div className="px-5 py-4 border-b border-stone-200 bg-[#F3EFE6]/60 flex flex-wrap items-center justify-between gap-3">
@@ -1798,7 +1764,7 @@ export default function SuperAdminPage() {
                             className="inline-flex items-center justify-center gap-1 min-h-[40px] bg-white hover:bg-rose-50 border border-stone-300 hover:border-rose-300 text-rose-700 text-xs font-bold rounded-lg cursor-pointer disabled:opacity-50"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
-                            {rest.totalOrders > 0 ? "Archive" : "Delete"}
+                            Delete
                           </button>
                         </>
                       )}
@@ -2039,11 +2005,7 @@ export default function SuperAdminPage() {
                                     )
                                   }
                                   className="inline-flex items-center justify-center bg-white hover:bg-rose-50 border border-stone-300 hover:border-rose-300 text-zinc-600 hover:text-rose-700 p-1.5 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
-                                  title={
-                                    rest.totalOrders > 0
-                                      ? "Archive Restaurant (has order history)"
-                                      : "Delete Restaurant"
-                                  }
+                                  title="Delete Restaurant"
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
                                 </button>
@@ -2902,11 +2864,7 @@ export default function SuperAdminPage() {
                       className="bg-rose-50 hover:bg-rose-100 border border-rose-300 text-rose-800 text-sm font-bold px-4 py-3 rounded-xl inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                     >
                       <Trash2 className="w-4 h-4" />
-                      {orders.filter(
-                        (o) => o.restaurant_id === activeRestaurant.id
-                      ).length > 0
-                        ? "Archive"
-                        : "Delete"}
+                      Delete
                     </button>
                   )}
 

@@ -5,84 +5,95 @@ import { useEffect } from "react";
 import OneSignal from "react-onesignal";
 import { createClient } from "@/lib/supabase/client";
 
-let isOneSignalInitialized = false;
+let initPromise: Promise<boolean> | null = null;
+
+// Starts OneSignal once. Other components can await this before using OneSignal.
+export function initOneSignal(): Promise<boolean> {
+  if (typeof window === "undefined") return Promise.resolve(false);
+  if (initPromise) return initPromise;
+
+  const isProductionDomain = window.location.hostname === "www.thespfood.pk";
+
+  // Separate dev App ID elsewhere (e.g. localhost); skipped if not configured
+  const appId = isProductionDomain
+    ? process.env.NEXT_PUBLIC_ONESIGNAL_APP_ID
+    : process.env.NEXT_PUBLIC_ONESIGNAL_DEV_APP_ID;
+
+  if (!appId) return Promise.resolve(false);
+
+  initPromise = OneSignal.init({ appId, allowLocalhostAsSecureOrigin: true })
+    .then(() => true)
+    .catch((error) => {
+      console.warn("OneSignal initialization skipped:", error);
+      return false;
+    });
+
+  return initPromise;
+}
 
 export default function OneSignalInit() {
   useEffect(() => {
-    if (typeof window === "undefined") return;
-
-    const hostname = window.location.hostname;
-    const isProductionDomain = hostname === "www.thespfood.pk";
-
-    // Use a separate dev OneSignal App ID on localhost if configured, otherwise skip on localhost
-    const appId = isProductionDomain
-      ? process.env.NEXT_PUBLIC_ONESIGNAL_APP_ID
-      : process.env.NEXT_PUBLIC_ONESIGNAL_DEV_APP_ID;
-
-    if (!appId || isOneSignalInitialized) return;
-    isOneSignalInitialized = true;
-
+    let cancelled = false;
     let authSubscription: { unsubscribe: () => void } | null = null;
 
-    const setupOneSignal = async () => {
-      try {
-        await OneSignal.init({
-          appId,
-          allowLocalhostAsSecureOrigin: true,
-        });
+    const setup = async () => {
+      if (!(await initOneSignal()) || cancelled) return;
 
-        const supabase = createClient();
+      const supabase = createClient();
 
-        const syncUserWithOneSignal = async () => {
+      const syncUser = async () => {
+        try {
           const {
             data: { user },
           } = await supabase.auth.getUser();
 
           if (!user) return;
 
-          // Link Supabase user ID as OneSignal External ID
+          // Link the Supabase user ID as the OneSignal External ID
           await OneSignal.login(user.id);
 
-          // Fetch role and Faisalabad delivery zone from profiles
           const { data: profile } = await supabase
             .from("profiles")
             .select("role, area, is_admin, is_super_admin")
             .eq("id", user.id)
             .maybeSingle();
 
-          const resolvedRole =
+          const role =
             profile?.is_super_admin || profile?.is_admin
               ? "admin"
               : profile?.role || "customer";
 
+          // Only two tags, to stay within the free plan's tag limit
+          OneSignal.User.removeTag("email");
           OneSignal.User.addTags({
-            role: resolvedRole,
+            role,
             area: profile?.area || "Faisalabad",
-            email: (user.email || "").toLowerCase(),
           });
-        };
+        } catch (error) {
+          console.warn("OneSignal user sync failed:", error);
+        }
+      };
 
-        await syncUserWithOneSignal();
+      await syncUser();
+      if (cancelled) return;
 
-        const {
-          data: { subscription },
-        } = supabase.auth.onAuthStateChange(async (event, session) => {
-          if (event === "SIGNED_IN" && session?.user) {
-            await syncUserWithOneSignal();
-          } else if (event === "SIGNED_OUT") {
-            await OneSignal.logout();
-          }
-        });
+      const {
+        data: { subscription },
+      } = supabase.auth.onAuthStateChange((event) => {
+        // Deferred: calling Supabase directly inside this callback can hang
+        setTimeout(() => {
+          if (event === "SIGNED_IN") void syncUser();
+          else if (event === "SIGNED_OUT") void OneSignal.logout();
+        }, 0);
+      });
 
-        authSubscription = subscription;
-      } catch (error) {
-        console.warn("OneSignal initialization skipped:", error);
-      }
+      authSubscription = subscription;
     };
 
-    setupOneSignal();
+    void setup();
 
     return () => {
+      cancelled = true;
       authSubscription?.unsubscribe();
     };
   }, []);
