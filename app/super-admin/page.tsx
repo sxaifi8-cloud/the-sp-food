@@ -41,7 +41,7 @@ import { createClient } from "@/lib/supabase/client";
 import { FAISALABAD_AREAS } from "@/data/areas";
 import RiderApplicationsPanel from "./RiderApplicationsPanel";
 import AreasPanel from "./AreasPanel";
-import RidersList from "./RidersList";
+
 
 interface SuperOrderItem {
   id: string;
@@ -1155,7 +1155,7 @@ export default function SuperAdminPage() {
               <span>Kitchen</span>
             </Link>
             <a
-              href="#riders"
+            href="/super-admin/riders"
               className="flex items-center gap-1.5 bg-[#F3EFE6] hover:bg-stone-200/80 border border-stone-300 text-xs font-bold text-zinc-800 px-3 py-2 rounded-full transition-colors"
             >
               <Bike className="w-3.5 h-3.5 text-sky-700" />
@@ -1440,7 +1440,7 @@ export default function SuperAdminPage() {
           searchQuery={searchQuery}
           onPendingCountChange={setPendingRiderApps}
         />
-        <RidersList />
+      
 
         {/* Delayed Orders Action Alert */}
         {delayedOrders.length > 0 && (

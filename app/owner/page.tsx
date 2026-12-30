@@ -30,7 +30,7 @@ import {
 import { createClient } from "@/lib/supabase/client";
 
 // Set this to your SP Food support WhatsApp number (international format, no + or spaces)
-const SUPPORT_WHATSAPP = "923000000000";
+const SUPPORT_WHATSAPP = "923137113242";
 
 interface OwnerRestaurant {
   id: string;
@@ -292,7 +292,7 @@ export default function OwnerPortalPage() {
     };
   }, [status, restaurant?.id, loadKitchenOrders]);
 
-  const handleOrderStatusChange = async (
+    const handleOrderStatusChange = async (
     orderId: string,
     nextStatus: "preparing" | "ready"
   ) => {
@@ -303,7 +303,26 @@ export default function OwnerPortalPage() {
       .update({ status: nextStatus })
       .eq("id", orderId);
 
-    if (error) alert(`Could not update order: ${error.message}`);
+    if (error) {
+      alert(`Could not update order: ${error.message}`);
+    } else if (nextStatus === "ready") {
+      const area = orders.find((o) => o.id === orderId)?.delivery_area;
+      try {
+        const res = await fetch("/api/notify", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            role: "rider",
+            title: "New pickup ready",
+            message: `${restaurant?.name || "A restaurant"}${area ? ` to ${area}` : ""}. Open to accept.`,
+            url: "/rider",
+          }),
+        });
+        if (!res.ok) console.error("Rider alert failed:", await res.text());
+      } catch (err) {
+        console.error("Rider alert failed:", err);
+      }
+    }
 
     await loadKitchenOrders(restaurant?.id);
     setUpdatingOrderId(null);

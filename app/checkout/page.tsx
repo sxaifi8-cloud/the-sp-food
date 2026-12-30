@@ -204,6 +204,14 @@ export default function CheckoutPage() {
       if (pointsError) console.error("Points update failed:", pointsError);
     }
 
+    // Alert the restaurant owner. A failed alert never blocks the order.
+    fetch("/api/notify/new-order", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ orderId: order.id }),
+      keepalive: true,
+    }).catch((err) => console.error("Owner alert failed:", err));
+
     // Save the total before the cart is emptied
     setConfirmedTotal(grandTotal);
 
