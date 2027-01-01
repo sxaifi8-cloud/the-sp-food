@@ -548,105 +548,26 @@ export default function SuperAdminPage() {
     setRestaurantActionId(null);
   };
 
-  const handleApproveAndPromote = async (req: PartnerRequestRecord) => {
+    const handleApproveAndPromote = async (req: PartnerRequestRecord) => {
     setProcessingReqId(req.id);
     setPartnerNotice(null);
-    const supabase = createClient();
 
-    try {
-      let targetOwnerId: string | null = req.user_id;
+    const { error } = await createClient().rpc("approve_partner", {
+      request_id: String(req.id),
+    });
 
-      if (!targetOwnerId && req.owner_email) {
-        const { data: matchedProfile } = await supabase
-          .from("profiles")
-          .select("id")
-          .ilike("email", req.owner_email.trim())
-          .limit(1)
-          .maybeSingle();
-
-        if (matchedProfile?.id) {
-          targetOwnerId = matchedProfile.id;
-        }
-      }
-
-      if (targetOwnerId) {
-        await supabase
-          .from("profiles")
-          .update({ role: "owner" })
-          .eq("id", targetOwnerId);
-      }
-
-      const baseSlug = req.restaurant_name
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, "-")
-        .replace(/(^-|-$)/g, "");
-      const uniqueSlug = `${baseSlug || "kitchen"}-${req.id.slice(0, 4)}`;
-
-      const baseInsertPayload = {
-        name: req.restaurant_name.trim(),
-        slug: uniqueSlug,
-        cuisine: req.cuisine.trim(),
-        area: req.area.trim(),
-        description: req.description,
-        image_url: req.image_url,
-        rating: 4.8,
-        delivery_time: req.delivery_time || "25-35 min",
-        delivery_minutes: parseDeliveryMinutes(req.delivery_time),
-        discount_percent: Number(req.discount_percent) || 0,
-        price_tier: 2,
-        deal_banner: req.deal_banner,
-        owner_id: targetOwnerId,
-        is_open: true,
-      };
-
-      let { error: restErr } = await supabase.from("restaurants").insert({
-        ...baseInsertPayload,
-        owner_name: req.owner_name.trim(),
-        owner_email: req.owner_email.trim(),
-        owner_phone: req.owner_phone.trim(),
+    if (error) {
+      setPartnerNotice({ type: "error", text: error.message });
+    } else {
+      setPartnerNotice({
+        type: "success",
+        text: `Approved "${req.restaurant_name}". ${req.owner_email} can now sign in as owner.`,
       });
-
-      if (restErr && restErr.message.includes("column")) {
-        const fallbackRes = await supabase
-          .from("restaurants")
-          .insert(baseInsertPayload);
-        restErr = fallbackRes.error;
-      }
-
-      if (restErr) {
-        setPartnerNotice({
-          type: "error",
-          text: `Failed to publish restaurant: ${restErr.message}`,
-        });
-        setProcessingReqId(null);
-        return;
-      }
-
-      const { error: reqErr } = await supabase
-        .from("partner_requests")
-        .update({ status: "approved", user_id: targetOwnerId ?? req.user_id })
-        .eq("id", req.id);
-
-      if (reqErr) {
-        setPartnerNotice({
-          type: "error",
-          text: `Restaurant created, but status update failed: ${reqErr.message}`,
-        });
-      } else {
-        setPartnerNotice({
-          type: "success",
-          text: targetOwnerId
-            ? `Approved "${req.restaurant_name}", promoted ${req.owner_email} to Owner, and published live!`
-            : `Approved "${req.restaurant_name}" and published live! (No profile found yet for ${req.owner_email} — they will get Owner access once they register with that email.)`,
-        });
-      }
-
       await fetchDashboardData();
-    } finally {
-      setProcessingReqId(null);
     }
+    setProcessingReqId(null);
   };
-
+  
   const handleRejectRequest = async (reqId: string) => {
     setProcessingReqId(reqId);
     setPartnerNotice(null);

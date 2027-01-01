@@ -12,7 +12,9 @@ export function initOneSignal(): Promise<boolean> {
   if (typeof window === "undefined") return Promise.resolve(false);
   if (initPromise) return initPromise;
 
-  const isProductionDomain = window.location.hostname === "www.thespfood.pk";
+  const host = window.location.hostname;
+  const isProductionDomain =
+    host === "www.thespfood.pk" || host === "thespfood.pk";
 
   // Separate dev App ID elsewhere (e.g. localhost); skipped if not configured
   const appId = isProductionDomain
@@ -21,7 +23,11 @@ export function initOneSignal(): Promise<boolean> {
 
   if (!appId) return Promise.resolve(false);
 
-  initPromise = OneSignal.init({ appId, allowLocalhostAsSecureOrigin: true })
+  initPromise = OneSignal.init({
+    appId,
+    allowLocalhostAsSecureOrigin: true,
+    serviceWorkerPath: "OneSignalSDKWorker.js", // change to "sw.js" if your file is public/sw.js
+  })
     .then(() => true)
     .catch((error) => {
       console.warn("OneSignal initialization skipped:", error);

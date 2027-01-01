@@ -20,6 +20,8 @@ import {
   ShieldAlert,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import RiderSoundAlert from "@/components/RiderSoundAlert";
+import InstallAppButton from "@/components/InstallAppButton";
 
 interface RiderOrder {
   id: string;
@@ -357,7 +359,7 @@ export default function RiderPage() {
                 <span>Faisalabad Dispatch</span>
                 {gpsStatus === "active" && (
                   <span className="inline-flex items-center gap-1 text-emerald-300 font-bold">
-                    • <Navigation className="w-3 h-3" /> Live GPS
+                    <Navigation className="w-3 h-3" /> Live GPS
                   </span>
                 )}
               </p>
@@ -365,6 +367,8 @@ export default function RiderPage() {
           </Link>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <RiderSoundAlert />
+            <InstallAppButton />
             <button
               type="button"
               onClick={fetchOrders}
